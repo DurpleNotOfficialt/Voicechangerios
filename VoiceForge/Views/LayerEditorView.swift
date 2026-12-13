@@ -113,6 +113,10 @@ struct LayerEditorView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.42))
                             .lineLimit(2)
+
+                        Text(layer.wrappedValue.type.nativeUnitName)
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(layer.wrappedValue.type.tint.opacity(0.75))
                     }
 
                     Spacer(minLength: 0)
@@ -147,6 +151,12 @@ struct LayerEditorView: View {
                     distortionControls(layer: layer)
                 case .equalizer:
                     equalizerControls(layer: layer)
+                case .filter:
+                    filterControls(layer: layer)
+                case .compressor:
+                    compressorControls(layer: layer)
+                case .limiter:
+                    limiterControls(layer: layer)
                 }
             }
         }
@@ -432,6 +442,129 @@ struct LayerEditorView: View {
         }
 
         Text("Un corte de medios y más graves da una voz profunda de locutor. Más agudos y menos graves suena a radio antigua o intercomunicador.")
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.36))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Filtro
+
+    @ViewBuilder
+    private func filterControls(layer: Binding<EffectLayer>) -> some View {
+        let tint = layer.wrappedValue.type.tint
+
+        PresetPicker(
+            title: "Tipo de filtro",
+            options: PresetNames.filters,
+            selection: layer.filterMode,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Frecuencia de corte",
+            valueText: String(format: "%.0f Hz", layer.wrappedValue.cutoff),
+            value: layer.cutoff,
+            range: 80...12000,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Resonancia",
+            valueText: String(format: "%.2f", layer.wrappedValue.resonance),
+            value: layer.resonance,
+            range: 0.1...3,
+            tint: tint
+        )
+
+        Text("Paso banda estrecho = teléfono o radio. Paso bajo profundo = voz detrás de una pared. Resonante añade un pico metálico en la frecuencia de corte.")
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.36))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Compresor
+
+    @ViewBuilder
+    private func compressorControls(layer: Binding<EffectLayer>) -> some View {
+        let tint = layer.wrappedValue.type.tint
+
+        ParamSlider(
+            title: "Umbral",
+            valueText: String(format: "%.0f dB", layer.wrappedValue.threshold),
+            value: layer.threshold,
+            range: -40...0,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Knee (headroom)",
+            valueText: String(format: "%.1f dB", layer.wrappedValue.headroom),
+            value: layer.headroom,
+            range: 0.1...20,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Ataque",
+            valueText: String(format: "%.0f ms", layer.wrappedValue.attackTime * 1000),
+            value: layer.attackTime,
+            range: 0.001...0.1,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Liberación",
+            valueText: String(format: "%.0f ms", layer.wrappedValue.releaseTime * 1000),
+            value: layer.releaseTime,
+            range: 0.01...1.0,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Ganancia de salida",
+            valueText: String(format: "%+.0f dB", layer.wrappedValue.makeupGain),
+            value: layer.makeupGain,
+            range: -12...12,
+            tint: tint
+        )
+
+        Text("Compresión suave para que gritos y susurros queden al mismo nivel. Umbral bajo = comprime antes; ataques rápidos controlan mejor las consonantes.")
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.36))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Limitador
+
+    @ViewBuilder
+    private func limiterControls(layer: Binding<EffectLayer>) -> some View {
+        let tint = layer.wrappedValue.type.tint
+
+        ParamSlider(
+            title: "Pre-ganancia",
+            valueText: String(format: "%+.0f dB", layer.wrappedValue.limiterPreGain),
+            value: layer.limiterPreGain,
+            range: -12...20,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Ataque",
+            valueText: String(format: "%.0f ms", layer.wrappedValue.limiterAttack * 1000),
+            value: layer.limiterAttack,
+            range: 0.001...0.03,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Decaimiento",
+            valueText: String(format: "%.0f ms", layer.wrappedValue.limiterDecay * 1000),
+            value: layer.limiterDecay,
+            range: 0.001...0.06,
+            tint: tint
+        )
+
+        Text("Coloca el limitador al final de la cadena para que nada sature al grabar. Sube la pre-ganancia para empujar la señal de forma controlada.")
             .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.36))
             .fixedSize(horizontal: false, vertical: true)

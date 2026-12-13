@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import AudioToolbox
 import Combine
 import SwiftUI
 import UIKit
@@ -52,6 +53,11 @@ final class VoiceEngine: ObservableObject {
     @Published var showAlert = false
 
     var activeLayerCount: Int { layers.filter { $0.isEnabled }.count }
+
+    /// Capas que forman parte del grafo: activas y con su unidad disponible.
+    private var enabledLayers: [EffectLayer] {
+        layers.filter { $0.isEnabled && $0.type.isAvailable }
+    }
 
     // MARK: - Grafo de audio
 
@@ -112,6 +118,10 @@ final class VoiceEngine: ObservableObject {
     // MARK: - Gestión de capas
 
     func addLayer(_ type: EffectType) {
+        guard type.isAvailable else {
+            report("Efecto no disponible", "\(type.title) no está disponible en este dispositivo.")
+            return
+        }
         guard layers.count < Self.maxLayers else {
             report("Límite de capas", "Puedes tener hasta \(Self.maxLayers) capas en la cadena. Elimina o combina capas para seguir experimentando.")
             return
@@ -395,7 +405,7 @@ final class VoiceEngine: ObservableObject {
     private func layersDidChange(_ newLayers: [EffectLayer]) {
         Self.saveLayers(newLayers)
 
-        let enabled = newLayers.filter { $0.isEnabled }
+        let enabled = newLayers.filter { $0.isEnabled && $0.type.isAvailable }
         let signature = Self.signature(enabled)
 
         // Si la cadena aún no se ha construido, se hará al arrancar el motor.
@@ -411,7 +421,7 @@ final class VoiceEngine: ObservableObject {
     // MARK: - Construcción de la cadena
 
     private func ensureChainBuilt() {
-        let enabled = layers.filter { $0.isEnabled }
+        let enabled = enabledLayers
         if builtSignature != Self.signature(enabled) {
             rebuildChain(enabled: enabled)
         }
@@ -510,11 +520,40 @@ final class VoiceEngine: ObservableObject {
             let unit = AVAudioUnitEQ(numberOfBands: 3)
             configureEQ(unit, layer: layer)
             return unit
+
+        case .filter:
+            let unit = AVAudioUnitEQ(numberOfBands: 1)
+            configureFilter(unit, layer: layer)
+            return unit
+
+        case .compressor:
+            let description = AudioComponentDescription(
+                componentType: UInt32(kAudioUnitType_Effect),
+                componentSubType: UInt32(kAudioUnitSubType_DynamicsProcessor),
+                componentManufacturer: UInt32(kAudioUnitManufacturer_Apple),
+                componentFlags: 0,
+                componentFlagsMask: 0
+            )
+            let unit = AVAudioUnitEffect(audioComponentDescription: description)
+            applyCompressor(unit, layer: layer)
+            return unit
+
+        case .limiter:
+            let description = AudioComponentDescription(
+                componentType: UInt32(kAudioUnitType_Effect),
+                componentSubType: UInt32(kAudioUnitSubType_PeakLimiter),
+                componentManufacturer: UInt32(kAudioUnitManufacturer_Apple),
+                componentFlags: 0,
+                componentFlagsMask: 0
+            )
+            let unit = AVAudioUnitEffect(audioComponentDescription: description)
+            applyLimiter(unit, layer: layer)
+            return unit
         }
     }
 
     private func applyParameters() {
-        let enabled = layers.filter { $0.isEnabled }
+        let enabled = enabledLayers
         guard chainUnits.count == enabled.count else { return }
 
         for (unit, layer) in zip(chainUnits, enabled) {
@@ -549,7 +588,21 @@ final class VoiceEngine: ObservableObject {
                 distortion.wetDryMix = Float(max(0, min(100, layer.wetDry)))
 
             case let eq as AVAudioUnitEQ:
-                Self.configureEQ(eq, layer: layer)
+                if layer.type == .filter {
+                    Self.configureFilter(eq, layer: layer)
+                } else {
+                    Self.configureEQ(eq, layer: layer)
+                }
+
+            case let effect as AVAudioUnitEffect:
+                switch layer.type {
+                case .compressor:
+                    Self.applyCompressor(effect, layer: layer)
+                case .limiter:
+                    Self.applyLimiter(effect, layer: layer)
+                default:
+                    break
+                }
 
             default:
                 break
@@ -578,6 +631,42 @@ final class VoiceEngine: ObservableObject {
         high.frequency = 4200
         high.gain = Float(max(-24, min(24, layer.highGain)))
         high.bypass = false
+    }
+
+    private static func configureFilter(_ eq: AVAudioUnitEQ, layer: EffectLayer) {
+        guard let band = eq.bands.first else { return }
+
+        switch layer.filterMode {
+        case 1: band.filterType = .highPass
+        case 2: band.filterType = .bandPass
+        case 3: band.filterType = .resonantLowPass
+        case 4: band.filterType = .resonantHighPass
+        default: band.filterType = .lowPass
+        }
+
+        band.frequency = Float(max(30, min(16000, layer.cutoff)))
+        band.bandwidth = Float(max(0.05, min(5, layer.resonance)))
+        band.bypass = false
+    }
+
+    private static func setParameter(_ unit: AudioUnit, _ parameter: UInt32, _ value: Float) {
+        _ = AudioUnitSetParameter(unit, AudioUnitParameterID(parameter), kAudioUnitScope_Global, 0, AudioUnitParameterValue(value), 0)
+    }
+
+    private static func applyCompressor(_ effect: AVAudioUnitEffect, layer: EffectLayer) {
+        let unit = effect.audioUnit
+        setParameter(unit, UInt32(kDynamicsProcessorParam_Threshold), Float(max(-40, min(20, layer.threshold))))
+        setParameter(unit, UInt32(kDynamicsProcessorParam_HeadRoom), Float(max(0.1, min(40, layer.headroom))))
+        setParameter(unit, UInt32(kDynamicsProcessorParam_AttackTime), Float(max(0.0001, min(0.2, layer.attackTime))))
+        setParameter(unit, UInt32(kDynamicsProcessorParam_ReleaseTime), Float(max(0.01, min(3, layer.releaseTime))))
+        setParameter(unit, UInt32(kDynamicsProcessorParam_MasterGain), Float(max(-40, min(40, layer.makeupGain))))
+    }
+
+    private static func applyLimiter(_ effect: AVAudioUnitEffect, layer: EffectLayer) {
+        let unit = effect.audioUnit
+        setParameter(unit, UInt32(kLimiterParam_PreGain), Float(max(-40, min(40, layer.limiterPreGain))))
+        setParameter(unit, UInt32(kLimiterParam_AttackTime), Float(max(0.001, min(0.03, layer.limiterAttack))))
+        setParameter(unit, UInt32(kLimiterParam_DecayTime), Float(max(0.001, min(0.06, layer.limiterDecay))))
     }
 
     private static func reverbPreset(for layer: EffectLayer) -> AVAudioUnitReverbPreset {
@@ -673,6 +762,9 @@ final class VoiceEngine: ObservableObject {
         guard !engine.isRunning else { return }
         engine.prepare()
         try engine.start()
+        // Algunas unidades genéricas (compresor/limitador) solo aceptan sus
+        // parámetros una vez inicializadas por el motor.
+        applyParameters()
     }
 
     private func requestMicPermission(_ completion: @escaping (Bool) -> Void) {
@@ -794,7 +886,7 @@ final class VoiceEngine: ObservableObject {
             if self.isMonitoring || self.isRecording {
                 _ = self.connectInput()
             }
-            self.rebuildChain(enabled: self.layers.filter { $0.isEnabled })
+            self.rebuildChain(enabled: self.enabledLayers)
 
             do {
                 try self.startEngine()

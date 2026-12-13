@@ -12,7 +12,7 @@ Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre
 | --- | --- |
 | 🎤 Monitoreo en vivo | Escucha tu voz transformada en tiempo real con la cadena de efectos. |
 | 🧱 Cadena por capas | Añade hasta 12 capas, **duplica**, **elimina**, activa/desactiva y **reordena arrastrando**. |
-| 🎚️ Efectos personalizables | 6 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
+| 🎚️ Efectos personalizables | 9 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
 | 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
 | 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
 | 📊 Medidor de nivel | Vúmetro en vivo alimentado por la propia tap de audio. |
@@ -29,14 +29,19 @@ Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre
 | **Delay** | `AVAudioUnitDelay` | Tiempo, feedback, filtro paso bajo y mezcla. |
 | **Distorsión** | `AVAudioUnitDistortion` | 22 presets (radio, alien, robot, teléfono…) + pre-ganancia y mezcla. |
 | **Ecualizador** | `AVAudioUnitEQ` | 3 bandas (graves/medios/agudos) con atajos Cálido/Radio/Plano. |
+| **Filtro** | `AVAudioUnitEQ` (1 banda) | Paso bajo, paso alto, paso banda y variantes resonantes con frecuencia de corte y resonancia. |
+| **Compresor** | `DynamicsProcessor` | Umbral, knee, ataque, liberación y ganancia de salida. |
+| **Limitador** | `PeakLimiter` | Pre-ganancia, ataque y decaimiento para no saturar al grabar. |
 
 > Además, el motor usa `AVAudioEngine`, `AVAudioMixerNode`, `AVAudioPlayerNode`, `AVAudioSession` y `AVAudioFile`. `AVAudioTimePitchAlgorithm` se beneficia del modo `.timeDomain` por defecto de `AVAudioUnitTimePitch`, pensado para voz.
+
+El compresor y el limitador se crean con `AVAudioUnitEffect(audioComponentDescription:)` y se controlan con `AudioUnitSetParameter`. La app comprueba con `AVAudioUnitComponentManager` que la unidad exista en el dispositivo antes de ofrecerla, para no instanciar Audio Units inexistentes.
 
 ---
 
 ## 🕹️ Cómo se usa
 
-1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Delay, Distorsión o Ecualizador.
+1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Delay, Distorsión, Ecualizador, Filtro, Compresor o Limitador.
 2. Toca una capa para **editar sus parámetros** con sliders en vivo.
 3. **Ordenar** (arriba a la derecha) activa el modo arrastre para **mover el orden**; desliza una fila para **eliminar/duplicar**.
 4. **Micrófono** activa el monitoreo en tiempo real (usa auriculares para evitar acoples).

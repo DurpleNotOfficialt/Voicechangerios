@@ -19,6 +19,14 @@ enum PresetNames {
         "Hall grande II"
     ]
 
+    static let filters: [String] = [
+        "Paso bajo",
+        "Paso alto",
+        "Paso banda",
+        "Resonante bajo",
+        "Resonante alto"
+    ]
+
     static let distortion: [String] = [
         "Drums Bit Brush",
         "Drums Buffer Beats",

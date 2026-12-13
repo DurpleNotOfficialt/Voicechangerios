@@ -24,7 +24,7 @@ struct AddEffectView: View {
                             .padding(.horizontal, 4)
 
                         LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(EffectType.allCases) { type in
+                            ForEach(EffectType.availableCases) { type in
                                 Button {
                                     onSelect(type)
                                     dismiss()

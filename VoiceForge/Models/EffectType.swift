@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Tipos de capa disponibles. Todos se implementan con Audio Units nativos de Apple:
 /// `AVAudioUnitTimePitch`, `AVAudioUnitVarispeed`, `AVAudioUnitReverb`,
-/// `AVAudioUnitDelay`, `AVAudioUnitDistortion` y `AVAudioUnitEQ`.
+/// `AVAudioUnitDelay`, `AVAudioUnitDistortion`, `AVAudioUnitEQ`,
+/// y las unidades `DynamicsProcessor` y `PeakLimiter` de AudioToolbox.
 enum EffectType: String, CaseIterable, Codable, Identifiable {
     case pitch
     case speed
@@ -10,6 +11,9 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     case delay
     case distortion
     case equalizer
+    case filter
+    case compressor
+    case limiter
 
     var id: String { rawValue }
 
@@ -21,6 +25,9 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .delay: return "Delay"
         case .distortion: return "Distorsión"
         case .equalizer: return "Ecualizador"
+        case .filter: return "Filtro"
+        case .compressor: return "Compresor"
+        case .limiter: return "Limitador"
         }
     }
 
@@ -32,6 +39,9 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .delay: return "Ecos, slapback y repeticiones"
         case .distortion: return "Radio, alien, robot y roturas"
         case .equalizer: return "Graves, medios y agudos"
+        case .filter: return "Paso bajo, alto, banda y resonancias"
+        case .compressor: return "Nivela la voz y controla los picos"
+        case .limiter: return "Evita saturación al final de la cadena"
         }
     }
 
@@ -43,6 +53,9 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .delay: return "arrow.2.squarepath"
         case .distortion: return "bolt.fill"
         case .equalizer: return "slider.horizontal.3"
+        case .filter: return "line.3.horizontal.decrease"
+        case .compressor: return "arrow.down.right.and.arrow.up.left"
+        case .limiter: return "arrow.up.to.line"
         }
     }
 
@@ -54,6 +67,38 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .delay: return Color(red: 1.00, green: 0.60, blue: 0.42)
         case .distortion: return Color(red: 1.00, green: 0.40, blue: 0.52)
         case .equalizer: return Color(red: 0.95, green: 0.85, blue: 0.35)
+        case .filter: return Color(red: 0.30, green: 0.85, blue: 0.92)
+        case .compressor: return Color(red: 0.45, green: 0.90, blue: 0.55)
+        case .limiter: return Color(red: 1.00, green: 0.75, blue: 0.35)
         }
+    }
+
+    /// Unidad nativa que implementa la capa (se muestra en el editor).
+    var nativeUnitName: String {
+        switch self {
+        case .pitch: return "AVAudioUnitTimePitch"
+        case .speed: return "AVAudioUnitVarispeed"
+        case .reverb: return "AVAudioUnitReverb"
+        case .delay: return "AVAudioUnitDelay"
+        case .distortion: return "AVAudioUnitDistortion"
+        case .equalizer: return "AVAudioUnitEQ · 3 bandas"
+        case .filter: return "AVAudioUnitEQ · 1 banda"
+        case .compressor: return "DynamicsProcessor"
+        case .limiter: return "PeakLimiter"
+        }
+    }
+
+    /// `true` si la unidad está presente en el sistema.
+    var isAvailable: Bool {
+        switch self {
+        case .compressor: return NativeEffectAvailability.dynamicsProcessor
+        case .limiter: return NativeEffectAvailability.peakLimiter
+        default: return true
+        }
+    }
+
+    /// Casos que se pueden ofrecer en la interfaz en este dispositivo.
+    static var availableCases: [EffectType] {
+        allCases.filter { $0.isAvailable }
     }
 }
