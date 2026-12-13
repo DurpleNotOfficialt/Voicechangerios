@@ -173,10 +173,11 @@ Un IPA sin firmar no se instala directamente en un iPhone; hay que re-firmarlo c
 
 ## 🧭 Ideas para seguir
 
-- Capas nuevas: *chorus/vibrato* con `AVAudioUnitEffect` + `kAudioUnitSubType_*`, o un `AUv3` propio.
+- **Chorus, flanger, phaser, tremolo, vibrato y ring mod** no existen como Audio Units públicas de Apple: habría que implementar un `AUv3` propio (o DSP con `AVAudioSourceNode`) y registrarlo. El resto de familias nativas ya están en la app.
 - Cadenas guardables con nombre (hoy se persiste una única cadena).
 - Exportar a `.wav` sin compresión y medir latencia en ajustes.
 - Modo `AVAudioTimePitchAlgorithm.lowQualityZeroLatency` para monitoring con menos latencia.
+- Compartir un archivo `.voiceforge` con la cadena para intercambiarla.
 
 ---
 
