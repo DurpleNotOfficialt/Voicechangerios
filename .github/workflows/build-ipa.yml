@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - "arena/**"
+    tags:
+      - "v*"
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -71,16 +73,66 @@ jobs:
 
       - name: Package IPA
         run: |
+          set -e
           APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
           if [ ! -d "$APP" ]; then
             echo "::error::No se encontró la app compilada en $APP"
             ls -R build/Build/Products | head -n 80
             exit 1
           fi
+
           rm -rf Payload VoiceForge-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry VoiceForge-unsigned.ipa Payload
+
+          # Sin atributos extendidos ni AppleDouble: evita carpetas __MACOSX
+          # que algunos descompresores (iOS, Windows, AltStore) rechazan.
+          xattr -cr Payload 2>/dev/null || true
+          find Payload -name ".DS_Store" -delete 2>/dev/null || true
+          if find Payload -type l | grep -q .; then
+            echo "::warning::El bundle contiene enlaces simbólicos:"
+            find Payload -type l
+          fi
+
+          COPYFILE_DISABLE=1 zip -qry -X VoiceForge-unsigned.ipa Payload
+
+          echo "== Entradas del IPA =="
+          zipinfo -1 VoiceForge-unsigned.ipa | head -n 25
+
+          echo "== Integridad con unzip =="
+          unzip -tq VoiceForge-unsigned.ipa
+
+          echo "== Integridad con Python zipfile =="
+          python3 - <<'PY'
+          import sys, zipfile
+
+          path = "VoiceForge-unsigned.ipa"
+          with zipfile.ZipFile(path) as archive:
+              broken = archive.testzip()
+              if broken:
+                  print(f"::error::Entrada corrupta en el IPA: {broken}")
+                  sys.exit(1)
+
+              names = archive.namelist()
+              binary = "Payload/VoiceForge.app/VoiceForge"
+
+              if binary not in names:
+                  print("::error::Falta el binario Payload/VoiceForge.app/VoiceForge")
+                  sys.exit(1)
+              if any(name.startswith("__MACOSX") for name in names):
+                  print("::error::El IPA contiene entradas __MACOSX")
+                  sys.exit(1)
+              if any(name.endswith(".DS_Store") for name in names):
+                  print("::error::El IPA contiene .DS_Store")
+                  sys.exit(1)
+
+              mode = (archive.getinfo(binary).external_attr >> 16) & 0o777
+              print(f"Entradas: {len(names)} · binario con permisos {oct(mode)}")
+              if not mode & 0o111:
+                  print("::error::El binario no es ejecutable dentro del zip")
+                  sys.exit(1)
+          PY
+
           shasum -a 256 VoiceForge-unsigned.ipa | tee checksum.txt
           ls -lh VoiceForge-unsigned.ipa
 
@@ -116,10 +168,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" VoiceForge-unsigned.ipa checksum.txt \
-            --title "VoiceForge ${GITHUB_REF_NAME}" \
-            --notes "IPA sin firmar generada automáticamente. Instálala con AltStore, Sideloadly o re-fírmala con tu propio certificado de desarrollador." \
-            --verify-tag
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" VoiceForge-unsigned.ipa checksum.txt --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" VoiceForge-unsigned.ipa checksum.txt \
+              --title "VoiceForge ${GITHUB_REF_NAME}" \
+              --notes "IPA sin firmar generada automáticamente. Descarga el .ipa y fírmalo con AltStore, Sideloadly o tu propio certificado de desarrollador." \
+              --verify-tag
+          fi
 
       - name: Job summary
         if: success()

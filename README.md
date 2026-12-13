@@ -6,6 +6,13 @@ Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre
 
 ---
 
+## 📥 Descargar e instalar
+
+- **Releases** → [`VoiceForge-unsigned.ipa`](https://github.com/DurpleNotOfficialt/Voicechangerios/releases/latest) (descarga directa, sin zip).
+- **Actions ▸ Build IPA ▸ Artifacts** → un `.zip` que contiene el `.ipa`.
+
+El IPA va **sin firmar**: se instala con AltStore, Sideloadly, Xcode o re-firmándolo. Pasos detallados, solución de problemas de descompresión y errores de firma en **[docs/INSTALAR.md](docs/INSTALAR.md)**.
+
 ## ✨ Funcionalidades
 
 | Función | Detalle |
