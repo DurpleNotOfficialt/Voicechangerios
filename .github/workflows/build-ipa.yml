@@ -1,0 +1,118 @@
+name: Build IPA
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned, device)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project VoiceForge.xcodeproj \
+            -scheme VoiceForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build 2>&1 | tee build.log | tail -n 60
+
+      - name: Package IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::No se encontró la app compilada en $APP"
+            ls -R build/Build/Products | head -n 80
+            exit 1
+          fi
+          rm -rf Payload VoiceForge-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry VoiceForge-unsigned.ipa Payload
+          shasum -a 256 VoiceForge-unsigned.ipa | tee checksum.txt
+          ls -lh VoiceForge-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceForge-unsigned-ipa
+          path: |
+            VoiceForge-unsigned.ipa
+            checksum.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Publish GitHub release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" VoiceForge-unsigned.ipa checksum.txt \
+            --title "VoiceForge ${GITHUB_REF_NAME}" \
+            --notes "IPA sin firmar generado automáticamente.
+
+Instálalo con AltStore, Sideloadly o re-fírmalo con tu propio certificado de desarrollador." \
+            --verify-tag
+
+      - name: Job summary
+        if: success()
+        run: |
+          SIZE=$(du -h VoiceForge-unsigned.ipa | cut -f1)
+          {
+            echo "### ✅ IPA generada"
+            echo ""
+            echo "| Dato | Valor |"
+            echo "| --- | --- |"
+            echo "| Archivo | \`VoiceForge-unsigned.ipa\` ($SIZE) |"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Xcode | $(xcodebuild -version | head -n 1) |"
+            echo ""
+            echo "Descárgala en **Artifacts** y fírmala con AltStore / Sideloadly / tu certificado."
+          } >> "$GITHUB_STEP_SUMMARY"

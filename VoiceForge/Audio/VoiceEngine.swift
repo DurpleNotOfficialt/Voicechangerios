@@ -1,0 +1,856 @@
+import Foundation
+import AVFoundation
+import Combine
+import SwiftUI
+
+struct RecordingItem: Identifiable, Hashable {
+    let url: URL
+    let createdAt: Date
+    let duration: TimeInterval
+
+    var id: URL { url }
+    var name: String { url.deletingPathExtension().lastPathComponent }
+}
+
+/**
+ Motor de audio de VoiceForge.
+
+ Grafo:
+
+ ```
+ AVAudioEngine.inputNode ───┐
+                            ├─► sourceMixer ─► [capa 0] ─► [capa 1] ─► … ─► mainMixer ─► salida
+ AVAudioPlayerNode ─────────┘
+ ```
+
+ - La cadena se reconstruye solo cuando cambia la *estructura* (orden, ids, activas).
+ - Cuando lo único que cambia son parámetros, se aplican en caliente sin cortar el audio.
+ - Una única "tap" al final de la cadena alimenta el medidor de nivel y la grabación.
+ */
+final class VoiceEngine: ObservableObject {
+    /// Formato interno de la cadena: 44.1 kHz mono Float32.
+    /// Los mixers se encargan de convertir desde/hacia el hardware.
+    static let chainFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    static let maxLayers = 12
+
+    private static let storageKey = "voiceforge.layers.v1"
+
+    // MARK: - Estado observable
+
+    @Published var layers: [EffectLayer] = []
+    @Published var isMonitoring = false
+    @Published var isRecording = false
+    @Published var recordingStartedAt: Date?
+    @Published var level: Double = 0
+    @Published var recordings: [RecordingItem] = []
+    @Published var importedFileName: String?
+    @Published var isPlayingImported = false
+
+    @Published var alertTitle = "Aviso"
+    @Published var alertMessage = ""
+    @Published var showAlert = false
+
+    var activeLayerCount: Int { layers.filter { $0.isEnabled }.count }
+
+    // MARK: - Grafo de audio
+
+    private let engine = AVAudioEngine()
+    private let sourceMixer = AVAudioMixerNode()
+    private let playerNode = AVAudioPlayerNode()
+
+    private var chainUnits: [AVAudioUnit] = []
+    private var builtSignature: String?
+    private var tapNode: AVAudioNode?
+    private var hasMeterTap = false
+
+    private var audioFile: AVAudioFile?
+    private var currentRecordingURL: URL?
+
+    private var importedFile: AVAudioFile?
+    private var importedURL: URL?
+
+    private var isSessionConfigured = false
+    private var observers: [NSObjectProtocol] = []
+    private var cancellables = Set<AnyCancellable>()
+
+    private var wantsAudio = false
+    private var isRebuilding = false
+    private var configurationRetries = 0
+
+    private var lastMeterUpdate: CFAbsoluteTime = 0
+    private var smoothedLevel: Double = 0
+
+    /// Evita recargar el preset en cada tick de un slider.
+    private var appliedReverbPresets: [UUID: Int] = [:]
+    private var appliedDistortionPresets: [UUID: Int] = [:]
+
+    // MARK: - Ciclo de vida
+
+    init() {
+        layers = Self.loadLayers()
+
+        engine.attach(sourceMixer)
+        engine.attach(playerNode)
+
+        loadRecordings()
+        observeAudioSession()
+
+        $layers
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.layersDidChange(newValue)
+            }
+            .store(in: &cancellables)
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        if engine.isRunning { engine.stop() }
+    }
+
+    // MARK: - Gestión de capas
+
+    func addLayer(_ type: EffectType) {
+        guard layers.count < Self.maxLayers else {
+            report("Límite de capas", "Puedes tener hasta \(Self.maxLayers) capas en la cadena. Elimina o combina capas para seguir experimentando.")
+            return
+        }
+        layers.append(EffectLayer(type: type))
+    }
+
+    func duplicateLayer(_ id: UUID) {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
+        guard layers.count < Self.maxLayers else {
+            report("Límite de capas", "Has alcanzado el máximo de \(Self.maxLayers) capas.")
+            return
+        }
+        var copy = layers[index]
+        copy.id = UUID()
+        layers.insert(copy, at: index + 1)
+    }
+
+    func deleteLayer(_ id: UUID) {
+        layers.removeAll { $0.id == id }
+    }
+
+    func deleteLayers(at offsets: IndexSet) {
+        layers.remove(atOffsets: offsets)
+    }
+
+    func moveLayers(from source: IndexSet, to destination: Int) {
+        layers.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func clearAll() {
+        layers.removeAll()
+    }
+
+    /// Devuelve la capa a sus valores por defecto conservando id y nombre.
+    func resetLayerParameters(_ id: UUID) {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
+        let name = layers[index].name
+        let isEnabled = layers[index].isEnabled
+        var fresh = EffectLayer(id: id, type: layers[index].type)
+        fresh.name = name
+        fresh.isEnabled = isEnabled
+        layers[index] = fresh
+    }
+
+    // MARK: - Monitoreo en vivo
+
+    func toggleMonitoring() {
+        if isMonitoring {
+            stopAudio()
+        } else {
+            startMonitoring()
+        }
+    }
+
+    func startMonitoring() {
+        guard !isMonitoring else { return }
+        requestMicPermission { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                self.report(
+                    "Micrófono bloqueado",
+                    "VoiceForge necesita el micrófono para transformar tu voz. Actívalo en Ajustes › VoiceForge › Micrófono."
+                )
+                return
+            }
+            do {
+                try self.activateSession()
+                _ = self.connectInput()
+                self.ensureChainBuilt()
+                try self.startEngine()
+                self.isMonitoring = true
+                self.wantsAudio = true
+                self.configurationRetries = 0
+            } catch {
+                self.report("No pudimos iniciar el audio", error.localizedDescription)
+                self.stopAudio()
+            }
+        }
+    }
+
+    // MARK: - Grabación
+
+    func toggleRecording() {
+        if isRecording {
+            stopRecording()
+        } else {
+            startRecording()
+        }
+    }
+
+    func startRecording() {
+        guard !isRecording else { return }
+        requestMicPermission { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                self.report(
+                    "Micrófono bloqueado",
+                    "Para grabar necesitamos acceso al micrófono. Actívalo en Ajustes › VoiceForge › Micrófono."
+                )
+                return
+            }
+            do {
+                try self.activateSession()
+                _ = self.connectInput()
+                self.ensureChainBuilt()
+                try self.startEngine()
+                try self.beginWriting()
+                self.isMonitoring = true
+                self.wantsAudio = true
+                self.isRecording = true
+                self.recordingStartedAt = Date()
+                self.configurationRetries = 0
+            } catch {
+                self.report("No se pudo empezar a grabar", error.localizedDescription)
+            }
+        }
+    }
+
+    func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        recordingStartedAt = nil
+        audioFile = nil
+        currentRecordingURL = nil
+        loadRecordings()
+    }
+
+    func stopAudio() {
+        if isRecording { stopRecording() }
+        stopImportedPlayback()
+        if engine.isRunning { engine.stop() }
+        isMonitoring = false
+        wantsAudio = false
+        level = 0
+        smoothedLevel = 0
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    // MARK: - Audio importado
+
+    func importAudio(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        do {
+            let destination = try Self.copyImportedFile(url)
+            let file = try AVAudioFile(forReading: destination)
+
+            stopImportedPlayback()
+            engine.disconnectNodeOutput(playerNode)
+            engine.connect(playerNode, to: sourceMixer, format: file.processingFormat)
+
+            importedFile = file
+            importedURL = destination
+            importedFileName = destination.lastPathComponent
+            isPlayingImported = false
+
+            try activateSession()
+            ensureChainBuilt()
+            try startEngine()
+        } catch {
+            report("No se pudo importar el audio", error.localizedDescription)
+        }
+    }
+
+    func toggleImportedPlayback() {
+        guard let file = importedFile else { return }
+
+        if isPlayingImported {
+            playerNode.stop()
+            isPlayingImported = false
+            return
+        }
+
+        do {
+            try activateSession()
+            ensureChainBuilt()
+            try startEngine()
+
+            playerNode.stop()
+            playerNode.scheduleFile(file, at: nil) { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if !self.playerNode.isPlaying {
+                        self.isPlayingImported = false
+                    }
+                }
+            }
+            playerNode.play()
+            isPlayingImported = true
+            wantsAudio = true
+        } catch {
+            report("No se pudo reproducir el audio", error.localizedDescription)
+        }
+    }
+
+    func clearImported() {
+        stopImportedPlayback()
+        engine.disconnectNodeOutput(playerNode)
+        importedFile = nil
+        importedURL = nil
+        importedFileName = nil
+    }
+
+    private func stopImportedPlayback() {
+        if playerNode.isPlaying { playerNode.stop() }
+        isPlayingImported = false
+    }
+
+    // MARK: - Grabaciones
+
+    func refreshRecordings() {
+        loadRecordings()
+    }
+
+    func deleteRecording(_ item: RecordingItem) {
+        try? FileManager.default.removeItem(at: item.url)
+        loadRecordings()
+    }
+
+    private func loadRecordings() {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: Self.recordingsDirectory,
+            includingPropertiesForKeys: [.creationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        var items: [RecordingItem] = []
+        for url in urls where url.pathExtension.lowercased() == "m4a" {
+            let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+            var duration: TimeInterval = 0
+            if let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate > 0 {
+                duration = Double(file.length) / file.processingFormat.sampleRate
+            }
+            items.append(RecordingItem(url: url, createdAt: created, duration: duration))
+        }
+        recordings = items.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func beginWriting() throws {
+        let url = Self.recordingsDirectory.appendingPathComponent(Self.newRecordingName())
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: Self.chainFormat.sampleRate,
+            AVNumberOfChannelsKey: Int(Self.chainFormat.channelCount),
+            AVEncoderBitRateKey: 128_000,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+        ]
+        let file = try AVAudioFile(
+            forWriting: url,
+            settings: settings,
+            commonFormat: .pcmFormatFloat32,
+            interleaved: false
+        )
+        audioFile = file
+        currentRecordingURL = url
+    }
+
+    // MARK: - Alertas
+
+    func report(_ title: String, _ message: String) {
+        DispatchQueue.main.async {
+            self.alertTitle = title
+            self.alertMessage = message
+            self.showAlert = true
+        }
+    }
+
+    // MARK: - Cambios en las capas
+
+    private func layersDidChange(_ newLayers: [EffectLayer]) {
+        Self.saveLayers(newLayers)
+
+        let enabled = newLayers.filter { $0.isEnabled }
+        let signature = Self.signature(enabled)
+
+        // Si la cadena aún no se ha construido, se hará al arrancar el motor.
+        guard let built = builtSignature else { return }
+
+        if signature != built {
+            rebuildChain(enabled: enabled)
+        } else {
+            applyParameters()
+        }
+    }
+
+    // MARK: - Construcción de la cadena
+
+    private func ensureChainBuilt() {
+        let enabled = layers.filter { $0.isEnabled }
+        if builtSignature != Self.signature(enabled) {
+            rebuildChain(enabled: enabled)
+        }
+    }
+
+    private func rebuildChain(enabled: [EffectLayer]) {
+        guard !isRebuilding else { return }
+        isRebuilding = true
+        defer { isRebuilding = false }
+
+        let wasRunning = engine.isRunning
+        if wasRunning { engine.stop() }
+
+        removeMeterTap()
+
+        for unit in chainUnits {
+            engine.disconnectNodeOutput(unit)
+        }
+        for unit in chainUnits {
+            engine.detach(unit)
+        }
+        chainUnits.removeAll()
+
+        engine.disconnectNodeOutput(sourceMixer)
+
+        var units: [AVAudioUnit] = []
+        for layer in enabled {
+            let unit = Self.makeUnit(for: layer)
+            engine.attach(unit)
+            units.append(unit)
+        }
+        chainUnits = units
+
+        // Los presets se vuelven a aplicar sobre los nodos recién creados.
+        appliedReverbPresets.removeAll()
+        appliedDistortionPresets.removeAll()
+
+        let format = Self.chainFormat
+        var upstream: AVAudioNode = sourceMixer
+        for unit in units {
+            engine.connect(upstream, to: unit, format: format)
+            upstream = unit
+        }
+        engine.connect(upstream, to: engine.mainMixerNode, format: format)
+
+        builtSignature = Self.signature(enabled)
+        applyParameters()
+        installMeterTap(on: upstream)
+
+        if wasRunning {
+            do {
+                try startEngine()
+            } catch {
+                isMonitoring = false
+                report("Audio detenido", "No pudimos reiniciar el motor de audio: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private static func makeUnit(for layer: EffectLayer) -> AVAudioUnit {
+        switch layer.type {
+        case .pitch:
+            let unit = AVAudioUnitTimePitch()
+            unit.pitch = Float(layer.pitchCents)
+            unit.overlap = Float(max(3, min(32, layer.overlap)))
+            unit.rate = 1
+            return unit
+
+        case .speed:
+            let unit = AVAudioUnitVarispeed()
+            unit.rate = Float(max(0.25, min(4, layer.rate)))
+            return unit
+
+        case .reverb:
+            let unit = AVAudioUnitReverb()
+            unit.loadFactoryPreset(reverbPreset(for: layer))
+            unit.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+            return unit
+
+        case .delay:
+            let unit = AVAudioUnitDelay()
+            unit.delayTime = max(0, min(2, layer.delayTime))
+            unit.feedback = Float(max(-100, min(100, layer.feedback)))
+            unit.lowPassCutoff = Float(max(20, min(20000, layer.cutoff)))
+            unit.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+            return unit
+
+        case .distortion:
+            let unit = AVAudioUnitDistortion()
+            unit.loadFactoryPreset(distortionPreset(for: layer))
+            unit.preGain = Float(max(-80, min(20, layer.preGain)))
+            unit.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+            return unit
+
+        case .equalizer:
+            let unit = AVAudioUnitEQ(numberOfBands: 3)
+            configureEQ(unit, layer: layer)
+            return unit
+        }
+    }
+
+    private func applyParameters() {
+        let enabled = layers.filter { $0.isEnabled }
+        guard chainUnits.count == enabled.count else { return }
+
+        for (unit, layer) in zip(chainUnits, enabled) {
+            switch unit {
+            case let pitch as AVAudioUnitTimePitch:
+                pitch.pitch = Float(layer.pitchCents)
+                pitch.overlap = Float(max(3, min(32, layer.overlap)))
+                pitch.rate = 1
+
+            case let varispeed as AVAudioUnitVarispeed:
+                varispeed.rate = Float(max(0.25, min(4, layer.rate)))
+
+            case let reverb as AVAudioUnitReverb:
+                if appliedReverbPresets[layer.id] != layer.reverbPreset {
+                    reverb.loadFactoryPreset(Self.reverbPreset(for: layer))
+                    appliedReverbPresets[layer.id] = layer.reverbPreset
+                }
+                reverb.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+
+            case let delay as AVAudioUnitDelay:
+                delay.delayTime = max(0, min(2, layer.delayTime))
+                delay.feedback = Float(max(-100, min(100, layer.feedback)))
+                delay.lowPassCutoff = Float(max(20, min(20000, layer.cutoff)))
+                delay.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+
+            case let distortion as AVAudioUnitDistortion:
+                if appliedDistortionPresets[layer.id] != layer.distortionPreset {
+                    distortion.loadFactoryPreset(Self.distortionPreset(for: layer))
+                    appliedDistortionPresets[layer.id] = layer.distortionPreset
+                }
+                distortion.preGain = Float(max(-80, min(20, layer.preGain)))
+                distortion.wetDryMix = Float(max(0, min(100, layer.wetDry)))
+
+            case let eq as AVAudioUnitEQ:
+                Self.configureEQ(eq, layer: layer)
+
+            default:
+                break
+            }
+        }
+    }
+
+    private static func configureEQ(_ eq: AVAudioUnitEQ, layer: EffectLayer) {
+        guard eq.bands.count >= 3 else { return }
+
+        let low = eq.bands[0]
+        low.filterType = .lowShelf
+        low.frequency = 180
+        low.gain = Float(max(-24, min(24, layer.lowGain)))
+        low.bypass = false
+
+        let mid = eq.bands[1]
+        mid.filterType = .parametric
+        mid.frequency = 1100
+        mid.bandwidth = 1.4
+        mid.gain = Float(max(-24, min(24, layer.midGain)))
+        mid.bypass = false
+
+        let high = eq.bands[2]
+        high.filterType = .highShelf
+        high.frequency = 4200
+        high.gain = Float(max(-24, min(24, layer.highGain)))
+        high.bypass = false
+    }
+
+    private static func reverbPreset(for layer: EffectLayer) -> AVAudioUnitReverbPreset {
+        let index = max(0, min(PresetNames.reverb.count - 1, layer.reverbPreset))
+        return AVAudioUnitReverbPreset(rawValue: index) ?? .mediumRoom
+    }
+
+    private static func distortionPreset(for layer: EffectLayer) -> AVAudioUnitDistortionPreset {
+        let index = max(0, min(PresetNames.distortion.count - 1, layer.distortionPreset))
+        return AVAudioUnitDistortionPreset(rawValue: index) ?? .speechRadioTower
+    }
+
+    private static func signature(_ layers: [EffectLayer]) -> String {
+        layers.map { "\($0.id.uuidString):\($0.type.rawValue)" }.joined(separator: "|")
+    }
+
+    // MARK: - Medidor y tap
+
+    private func installMeterTap(on node: AVAudioNode) {
+        removeMeterTap()
+
+        let format = node.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+
+        node.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+            self?.processTap(buffer)
+        }
+        tapNode = node
+        hasMeterTap = true
+    }
+
+    private func removeMeterTap() {
+        if hasMeterTap, let node = tapNode {
+            node.removeTap(onBus: 0)
+        }
+        hasMeterTap = false
+        tapNode = nil
+    }
+
+    private func processTap(_ buffer: AVAudioPCMBuffer) {
+        if let file = audioFile {
+            try? file.write(from: buffer)
+        }
+
+        guard let channel = buffer.floatChannelData?[0] else { return }
+        let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return }
+
+        var sum: Float = 0
+        for i in 0..<frames {
+            let sample = channel[i]
+            sum += sample * sample
+        }
+        let rms = sqrt(sum / Float(frames))
+        let db = 20.0 * log10(max(Double(rms), 0.0000001))
+        let normalized = min(1.0, max(0.0, (db + 55.0) / 55.0))
+
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastMeterUpdate < 0.04 { return }
+        lastMeterUpdate = now
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            guard self.isMonitoring || self.isRecording || self.isPlayingImported else { return }
+            self.smoothedLevel = self.smoothedLevel * 0.55 + normalized * 0.45
+            self.level = self.smoothedLevel
+        }
+    }
+
+    // MARK: - Sesión de audio y permisos
+
+    private func activateSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        if !isSessionConfigured {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            isSessionConfigured = true
+        }
+        try session.setActive(true)
+    }
+
+    @discardableResult
+    private func connectInput() -> Bool {
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return false }
+
+        engine.disconnectNodeOutput(input)
+        engine.connect(input, to: sourceMixer, format: format)
+        return true
+    }
+
+    private func startEngine() throws {
+        guard !engine.isRunning else { return }
+        engine.prepare()
+        try engine.start()
+    }
+
+    private func requestMicPermission(_ completion: @escaping (Bool) -> Void) {
+        let finish: (Bool) -> Void = { granted in
+            DispatchQueue.main.async {
+                completion(granted)
+            }
+        }
+
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                finish(true)
+            case .denied:
+                finish(false)
+            default:
+                AVAudioApplication.requestRecordPermission { granted in
+                    finish(granted)
+                }
+            }
+        } else {
+            let session = AVAudioSession.sharedInstance()
+            switch session.recordPermission {
+            case .granted:
+                finish(true)
+            case .denied:
+                finish(false)
+            default:
+                session.requestRecordPermission { granted in
+                    finish(granted)
+                }
+            }
+        }
+    }
+
+    // MARK: - Notificaciones del sistema
+
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+
+        observers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            self?.handleInterruption(note)
+        })
+
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            self?.handleRouteChange(note)
+        })
+
+        observers.append(center.addObserver(
+            forName: Notification.Name.AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleConfigurationChange()
+        })
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        guard let info = note.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+
+        switch type {
+        case .began:
+            if isRecording { stopRecording() }
+            if engine.isRunning { engine.pause() }
+        case .ended:
+            let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
+            if wantsAudio, options.contains(.shouldResume) {
+                try? activateSession()
+                try? startEngine()
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func handleRouteChange(_ note: Notification) {
+        guard let info = note.userInfo,
+              let rawReason = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return }
+
+        guard wantsAudio else { return }
+
+        if reason == .oldDeviceUnavailable, isMonitoring {
+            stopAudio()
+            report(
+                "Monitoreo detenido",
+                "Se desconectaron los auriculares. Vuelve a activar el micrófono con auriculares conectados para evitar acoples."
+            )
+            return
+        }
+
+        if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable || reason == .override {
+            handleConfigurationChange()
+        }
+    }
+
+    private func handleConfigurationChange() {
+        guard wantsAudio, !isRebuilding else { return }
+        guard configurationRetries < 3 else { return }
+        configurationRetries += 1
+
+        isRebuilding = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            self.isRebuilding = false
+            guard self.wantsAudio else { return }
+
+            if self.isMonitoring || self.isRecording {
+                _ = self.connectInput()
+            }
+            self.rebuildChain(enabled: self.layers.filter { $0.isEnabled })
+
+            do {
+                try self.startEngine()
+            } catch {
+                self.isMonitoring = false
+                self.wantsAudio = false
+                self.report("Audio interrumpido", "La configuración de audio cambió y no pudimos reanudar la sesión: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: - Persistencia
+
+    private static func loadLayers() -> [EffectLayer] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode([EffectLayer].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private static func saveLayers(_ layers: [EffectLayer]) {
+        guard let data = try? JSONEncoder().encode(layers) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    // MARK: - Archivos
+
+    static var documentsDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+    }
+
+    static var recordingsDirectory: URL {
+        let url = documentsDirectory.appendingPathComponent("Recordings", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        return url
+    }
+
+    private static var importsDirectory: URL {
+        let url = documentsDirectory.appendingPathComponent("Imports", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        return url
+    }
+
+    private static func newRecordingName() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HH-mm-ss"
+        return "VoiceForge-\(formatter.string(from: Date())).m4a"
+    }
+
+    private static func copyImportedFile(_ url: URL) throws -> URL {
+        let directory = importsDirectory
+        let base = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension.isEmpty ? "audio" : url.pathExtension
+        let destination = directory.appendingPathComponent("\(base)-\(Int(Date().timeIntervalSince1970)).\(ext)")
+
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: url, to: destination)
+        return destination
+    }
+}

@@ -1,1 +1,177 @@
-# Voicechangerios
+# 🎛️ VoiceForge — cambiador de voz por capas para iOS
+
+VoiceForge es un **cambiador de voz** para iPhone/iPad construido únicamente con **frameworks nativos de Apple** (AVFoundation). No hay presets cerrados: tú construyes la voz **añadiendo capas de efectos**, y puedes **duplicarlas, eliminarlas, activarlas/desactivarlas y cambiar su orden** arrastrándolas.
+
+Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre en el dispositivo, en tiempo real y sin dependencias externas.
+
+---
+
+## ✨ Funcionalidades
+
+| Función | Detalle |
+| --- | --- |
+| 🎤 Monitoreo en vivo | Escucha tu voz transformada en tiempo real con la cadena de efectos. |
+| 🧱 Cadena por capas | Añade hasta 12 capas, **duplica**, **elimina**, activa/desactiva y **reordena arrastrando**. |
+| 🎚️ Efectos personalizables | 6 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
+| 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
+| 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
+| 📊 Medidor de nivel | Vúmetro en vivo alimentado por la propia tap de audio. |
+| 💾 Persistencia | La cadena y sus parámetros se guardan automáticamente. |
+| 📴 Offline total | Nada sale del dispositivo. Sin cuentas, sin red, sin analítica. |
+
+### Tipos de capa (todos nativos)
+
+| Capa | Audio Unit | Qué hace |
+| --- | --- | --- |
+| **Pitch** | `AVAudioUnitTimePitch` | Cambia el tono en *cents* (±1 octava) sin alterar la duración. `overlap` ajusta la suavidad. |
+| **Velocidad** | `AVAudioUnitVarispeed` | Cinta/vinilo: cambia tempo y tono juntos (0.25× – 3×). |
+| **Reverb** | `AVAudioUnitReverb` | 13 espacios (salas, halls, plate, catedral) + mezcla húmeda. |
+| **Delay** | `AVAudioUnitDelay` | Tiempo, feedback, filtro paso bajo y mezcla. |
+| **Distorsión** | `AVAudioUnitDistortion` | 22 presets (radio, alien, robot, teléfono…) + pre-ganancia y mezcla. |
+| **Ecualizador** | `AVAudioUnitEQ` | 3 bandas (graves/medios/agudos) con atajos Cálido/Radio/Plano. |
+
+> Además, el motor usa `AVAudioEngine`, `AVAudioMixerNode`, `AVAudioPlayerNode`, `AVAudioSession` y `AVAudioFile`. `AVAudioTimePitchAlgorithm` se beneficia del modo `.timeDomain` por defecto de `AVAudioUnitTimePitch`, pensado para voz.
+
+---
+
+## 🕹️ Cómo se usa
+
+1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Delay, Distorsión o Ecualizador.
+2. Toca una capa para **editar sus parámetros** con sliders en vivo.
+3. **Ordenar** (arriba a la derecha) activa el modo arrastre para **mover el orden**; desliza una fila para **eliminar/duplicar**.
+4. **Micrófono** activa el monitoreo en tiempo real (usa auriculares para evitar acoples).
+5. **Grabar** guarda un `.m4a` con la cadena aplicada; aparece en **Grabaciones** para escuchar y compartir.
+
+El orden importa: cada capa procesa la salida de la anterior. Por ejemplo `Pitch −600 → Distorsión Radio Tower → Reverb Catedral` suena muy distinto de `Reverb → Pitch → Distorsión`.
+
+---
+
+## 🏗️ Arquitectura de audio
+
+```
+AVAudioEngine.inputNode ───┐
+                           ├─▶ sourceMixer ─▶ [capa 0] ─▶ [capa 1] ─▶ … ─▶ mainMixer ─▶ salida
+AVAudioPlayerNode ─────────┘
+                                          │
+                                          └─ tap ⇢ vúmetro + AVAudioFile (grabación)
+```
+
+- La cadena interna usa un formato fijo **44.1 kHz mono Float32**; los mixers convierten desde/hacia el hardware, lo que evita los cambios de formato del micrófono al conectar auriculares o Bluetooth.
+- Solo se reconstruye el grafo cuando cambia la **estructura** (orden, ids, capas activas). Al mover un slider se aplican los parámetros en caliente, sin cortar el audio.
+- Una única *tap* al final de la cadena mide el nivel y escribe el archivo de grabación.
+- Se gestionan interrupciones, cambios de ruta (auriculares desconectados → se detiene el monitoreo para evitar acoples) y reconfiguraciones del motor.
+
+### Estructura del proyecto
+
+```
+VoiceForge/
+├── VoiceForgeApp.swift          # Punto de entrada SwiftUI
+├── Info.plist                   # Permiso de micrófono, documentos compartidos
+├── Models/
+│   ├── EffectType.swift         # Tipos de capa, iconos y colores
+│   ├── EffectLayer.swift        # Modelo Codable con todos los parámetros
+│   └── PresetNames.swift        # Nombres de presets nativos
+├── Audio/
+│   └── VoiceEngine.swift        # AVAudioEngine, cadena dinámica, grabación
+├── Views/
+│   ├── RootView.swift           # Pantalla principal + fila de capa
+│   ├── LayerEditorView.swift    # Sliders y presets por capa
+│   ├── AddEffectView.swift      # Selector de efectos
+│   ├── RecordingsView.swift     # Biblioteca y reproducción
+│   ├── Components.swift         # Medidor, sliders, badges…
+│   └── Theme.swift              # Colores y tarjetas
+└── Assets.xcassets              # Icono y color de acento
+```
+
+---
+
+## ⚙️ Compilar con GitHub Actions (recomendado)
+
+El workflow [`.github/workflows/build-ipa.yml`](.github/workflows/build-ipa.yml) compila en un runner macOS con Xcode, empaqueta la app en un **IPA sin firmar** y lo deja como *artifact*.
+
+Se ejecuta automáticamente al hacer push a `main` o a ramas `arena/**`, en cada *pull request* y manualmente (**Actions ▸ Build IPA ▸ Run workflow**).
+
+```bash
+# 1. Subir los cambios
+git push origin <tu-rama>
+
+# 2. Ver el progreso
+gh run list --workflow "Build IPA"
+gh run watch
+
+# 3. Descargar el artifact
+gh run download --name VoiceForge-unsigned-ipa
+# → VoiceForge-unsigned.ipa
+```
+
+También puedes crear un **release** simplemente etiquetando:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+El workflow adjunta el IPA al release automáticamente.
+
+### Compilar en local (Mac)
+
+```bash
+brew install xcodegen
+xcodegen generate
+open VoiceForge.xcodeproj
+```
+
+O desde terminal, generando un IPA sin firmar:
+
+```bash
+xcodebuild -project VoiceForge.xcodeproj -scheme VoiceForge \
+  -configuration Release -sdk iphoneos -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO build
+
+mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/VoiceForge.app Payload/
+zip -qry VoiceForge-unsigned.ipa Payload
+```
+
+Con un equipo de desarrollador configurado (`DEVELOPMENT_TEAM`), Xcode puede firmar y archivar normalmente.
+
+---
+
+## 📲 Instalar el IPA sin firmar
+
+Un IPA sin firmar no se instala directamente en un iPhone; hay que re-firmarlo con **tu** certificado o cuenta Apple ID:
+
+- **Sideloadly** (Windows/macOS) — arrastra el IPA y usa tu Apple ID.
+- **AltStore / SideStore** — firma con tu cuenta y renueva cada 7 días.
+- **Xcode** — abre el proyecto, pon tu *team* y ejecuta en el dispositivo.
+- **Herramientas de re-firma** con un certificado de desarrollador (p. ej. `fastlane sigh`/`resign`) para distribución interna.
+
+> Con cuenta gratuita de Apple ID la app caduca a los 7 días; con cuenta de desarrollador de pago, hasta 1 año.
+
+---
+
+## 🔐 Privacidad
+
+- Solo se pide permiso de **micrófono**.
+- No hay SDKs de terceros, ni red, ni telemetría.
+- Las grabaciones se guardan en el sandbox de la app (`Documents/Recordings`) y solo salen de ahí si tú las compartes.
+- `LSSupportsOpeningDocumentsInPlace` + `UIFileSharingEnabled` permiten verlas desde la app Archivos.
+
+---
+
+## 📋 Requisitos
+
+- iOS 16.0 o superior (iPhone o iPad)
+- Xcode 16 / macOS runner en CI
+- XcodeGen (solo para generar el `.xcodeproj`)
+
+---
+
+## 🧭 Ideas para seguir
+
+- Capas nuevas: *chorus/vibrato* con `AVAudioUnitEffect` + `kAudioUnitSubType_*`, o un `AUv3` propio.
+- Cadenas guardables con nombre (hoy se persiste una única cadena).
+- Exportar a `.wav` sin compresión y medir latencia en ajustes.
+- Modo `AVAudioTimePitchAlgorithm.lowQualityZeroLatency` para monitoring con menos latencia.
+
+---
+
+Hecho con **AVFoundation** y mucho cariño por el audio. 🎧

@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Xcode / build artifacts
+build/
+DerivedData/
+build.log
+Payload/
+*.ipa
+*.xcarchive
+xcuserdata/
+*.xcuserstate
+
+# XcodeGen output (regenerate with `xcodegen generate`)
+VoiceForge.xcodeproj/
+
+# Swift Package Manager
+.build/
+.swiftpm/
