@@ -659,7 +659,7 @@ final class VoiceEngine: ObservableObject {
         setParameter(unit, UInt32(kDynamicsProcessorParam_HeadRoom), Float(max(0.1, min(40, layer.headroom))))
         setParameter(unit, UInt32(kDynamicsProcessorParam_AttackTime), Float(max(0.0001, min(0.2, layer.attackTime))))
         setParameter(unit, UInt32(kDynamicsProcessorParam_ReleaseTime), Float(max(0.01, min(3, layer.releaseTime))))
-        setParameter(unit, UInt32(kDynamicsProcessorParam_MasterGain), Float(max(-40, min(40, layer.makeupGain))))
+        setParameter(unit, UInt32(kDynamicsProcessorParam_OverallGain), Float(max(-40, min(40, layer.makeupGain))))
     }
 
     private static func applyLimiter(_ effect: AVAudioUnitEffect, layer: EffectLayer) {
