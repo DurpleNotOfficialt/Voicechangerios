@@ -85,7 +85,7 @@ jobs:
           ls -lh VoiceForge-unsigned.ipa
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: VoiceForge-unsigned-ipa
           path: |
@@ -105,7 +105,7 @@ jobs:
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: build-log
           path: build.log
