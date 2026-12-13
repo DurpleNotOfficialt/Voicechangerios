@@ -96,9 +96,7 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" VoiceForge-unsigned.ipa checksum.txt \
             --title "VoiceForge ${GITHUB_REF_NAME}" \
-            --notes "IPA sin firmar generado automáticamente.
-
-Instálalo con AltStore, Sideloadly o re-fírmalo con tu propio certificado de desarrollador." \
+            --notes "IPA sin firmar generada automáticamente. Instálala con AltStore, Sideloadly o re-fírmala con tu propio certificado de desarrollador." \
             --verify-tag
 
       - name: Job summary
