@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Combine
 import SwiftUI
+import UIKit
 
 struct RecordingItem: Identifiable, Hashable {
     let url: URL
@@ -224,6 +225,7 @@ final class VoiceEngine: ObservableObject {
                 self.isRecording = true
                 self.recordingStartedAt = Date()
                 self.configurationRetries = 0
+                self.setIdleTimerDisabled(true)
             } catch {
                 self.report("No se pudo empezar a grabar", error.localizedDescription)
             }
@@ -236,6 +238,7 @@ final class VoiceEngine: ObservableObject {
         recordingStartedAt = nil
         audioFile = nil
         currentRecordingURL = nil
+        setIdleTimerDisabled(false)
         loadRecordings()
     }
 
@@ -247,7 +250,14 @@ final class VoiceEngine: ObservableObject {
         wantsAudio = false
         level = 0
         smoothedLevel = 0
+        setIdleTimerDisabled(false)
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    private func setIdleTimerDisabled(_ disabled: Bool) {
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = disabled
+        }
     }
 
     // MARK: - Audio importado

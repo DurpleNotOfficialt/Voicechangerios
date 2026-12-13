@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>VoiceForge usa el micrófono para transformar tu voz en tiempo real con las capas de efectos que tú crees. Todo el audio se procesa en tu dispositivo y nunca se sube a internet.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

@@ -48,6 +48,7 @@ struct LayerEditorView: View {
                         } label: {
                             Label("Duplicar capa", systemImage: "square.on.square")
                         }
+                        .disabled(engine.isRecording)
 
                         Button {
                             engine.resetLayerParameters(layerID)
@@ -63,6 +64,7 @@ struct LayerEditorView: View {
                         } label: {
                             Label("Eliminar capa", systemImage: "trash")
                         }
+                        .disabled(engine.isRecording)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .font(.system(size: 15, weight: .semibold))

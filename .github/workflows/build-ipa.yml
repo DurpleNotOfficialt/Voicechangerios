@@ -26,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Show Xcode version
         run: |
@@ -56,6 +56,19 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             build 2>&1 | tee build.log | tail -n 60
 
+      - name: Verify app bundle
+        run: |
+          APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
+          test -f "$APP/VoiceForge"
+          test -f "$APP/Info.plist"
+          test -f "$APP/Assets.car"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$APP/Info.plist" > /dev/null
+          echo "Bundle ID: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+          lipo -info "$APP/VoiceForge"
+          lipo -info "$APP/VoiceForge" | grep -q arm64
+          ls "$APP" | grep -q "^AppIcon" || echo "::warning::No se encontraron iconos compilados en el bundle"
+          du -sh "$APP"
+
       - name: Package IPA
         run: |
           APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
@@ -72,7 +85,7 @@ jobs:
           ls -lh VoiceForge-unsigned.ipa
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: VoiceForge-unsigned-ipa
           path: |
@@ -81,9 +94,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Surface compile errors as annotations
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -E "error: " build.log | head -n 25 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: build-log
           path: build.log

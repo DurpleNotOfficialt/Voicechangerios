@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct RootView: View {
     @EnvironmentObject private var engine: VoiceEngine
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var editMode: EditMode = .inactive
     @State private var showAddEffect = false
@@ -102,6 +103,13 @@ struct RootView: View {
             Button("Entendido", role: .cancel) { }
         } message: {
             Text(engine.alertMessage)
+        }
+        .onChange(of: scenePhase) { phase in
+            // Si la app pasa a segundo plano y solo estamos monitoreando,
+            // paramos el audio para no acoplar el altavoz en el bolsillo.
+            if phase == .background, engine.isMonitoring, !engine.isRecording {
+                engine.stopAudio()
+            }
         }
     }
 
@@ -350,6 +358,8 @@ struct RootView: View {
                 tint: AppTheme.accentSecondary,
                 action: { showRecordings = true }
             )
+            .disabled(engine.isRecording)
+            .opacity(engine.isRecording ? 0.4 : 1)
 
             ActionButton(
                 icon: "square.and.arrow.down",
@@ -357,6 +367,8 @@ struct RootView: View {
                 tint: Color.white.opacity(0.9),
                 action: { showImporter = true }
             )
+            .disabled(engine.isRecording)
+            .opacity(engine.isRecording ? 0.4 : 1)
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
