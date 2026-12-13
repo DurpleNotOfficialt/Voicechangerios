@@ -8,6 +8,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     case pitch
     case speed
     case reverb
+    case reverbVintage
     case delay
     case distortion
     case equalizer
@@ -22,6 +23,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .pitch: return "Pitch"
         case .speed: return "Velocidad"
         case .reverb: return "Reverb"
+        case .reverbVintage: return "Reverb vintage"
         case .delay: return "Delay"
         case .distortion: return "Distorsión"
         case .equalizer: return "Ecualizador"
@@ -36,6 +38,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .pitch: return "Sube o baja el tono sin cambiar la duración"
         case .speed: return "Cinta lenta, chipmunk o acelerado"
         case .reverb: return "Salas, halls, plates y catedrales"
+        case .reverbVintage: return "Reverb algorítmica de cola larga"
         case .delay: return "Ecos, slapback y repeticiones"
         case .distortion: return "Radio, alien, robot y roturas"
         case .equalizer: return "Graves, medios y agudos"
@@ -50,6 +53,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .pitch: return "arrow.up.arrow.down"
         case .speed: return "speedometer"
         case .reverb: return "waveform"
+        case .reverbVintage: return "waveform.path"
         case .delay: return "arrow.2.squarepath"
         case .distortion: return "bolt.fill"
         case .equalizer: return "slider.horizontal.3"
@@ -64,6 +68,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .pitch: return Color(red: 0.42, green: 0.72, blue: 1.00)
         case .speed: return Color(red: 0.34, green: 0.92, blue: 0.78)
         case .reverb: return Color(red: 0.68, green: 0.50, blue: 1.00)
+        case .reverbVintage: return Color(red: 0.95, green: 0.50, blue: 0.85)
         case .delay: return Color(red: 1.00, green: 0.60, blue: 0.42)
         case .distortion: return Color(red: 1.00, green: 0.40, blue: 0.52)
         case .equalizer: return Color(red: 0.95, green: 0.85, blue: 0.35)
@@ -79,6 +84,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .pitch: return "AVAudioUnitTimePitch"
         case .speed: return "AVAudioUnitVarispeed"
         case .reverb: return "AVAudioUnitReverb"
+        case .reverbVintage: return "Reverb2"
         case .delay: return "AVAudioUnitDelay"
         case .distortion: return "AVAudioUnitDistortion"
         case .equalizer: return "AVAudioUnitEQ · 3 bandas"
@@ -92,6 +98,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     var isAvailable: Bool {
         switch self {
         case .compressor: return NativeEffectAvailability.dynamicsProcessor
+        case .reverbVintage: return NativeEffectAvailability.reverb2
         case .limiter: return NativeEffectAvailability.peakLimiter
         default: return true
         }

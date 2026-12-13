@@ -12,7 +12,7 @@ Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre
 | --- | --- |
 | 🎤 Monitoreo en vivo | Escucha tu voz transformada en tiempo real con la cadena de efectos. |
 | 🧱 Cadena por capas | Añade hasta 12 capas, **duplica**, **elimina**, activa/desactiva y **reordena arrastrando**. |
-| 🎚️ Efectos personalizables | 9 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
+| 🎚️ Efectos personalizables | 10 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
 | 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
 | 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
 | 📊 Medidor de nivel | Vúmetro en vivo alimentado por la propia tap de audio. |
@@ -26,6 +26,7 @@ Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre
 | **Pitch** | `AVAudioUnitTimePitch` | Cambia el tono en *cents* (±1 octava) sin alterar la duración. `overlap` ajusta la suavidad. |
 | **Velocidad** | `AVAudioUnitVarispeed` | Cinta/vinilo: cambia tempo y tono juntos (0.25× – 3×). |
 | **Reverb** | `AVAudioUnitReverb` | 13 espacios (salas, halls, plate, catedral) + mezcla húmeda. |
+| **Reverb vintage** | `Reverb2` | Reverb algorítmica con cola en graves/agudos y aleatoriedad. |
 | **Delay** | `AVAudioUnitDelay` | Tiempo, feedback, filtro paso bajo y mezcla. |
 | **Distorsión** | `AVAudioUnitDistortion` | 22 presets (radio, alien, robot, teléfono…) + pre-ganancia y mezcla. |
 | **Ecualizador** | `AVAudioUnitEQ` | 3 bandas (graves/medios/agudos) con atajos Cálido/Radio/Plano. |
@@ -41,7 +42,7 @@ El compresor y el limitador se crean con `AVAudioUnitEffect(audioComponentDescri
 
 ## 🕹️ Cómo se usa
 
-1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Delay, Distorsión, Ecualizador, Filtro, Compresor o Limitador.
+1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Reverb vintage, Delay, Distorsión, Ecualizador, Filtro, Compresor o Limitador.
 2. Toca una capa para **editar sus parámetros** con sliders en vivo.
 3. **Ordenar** (arriba a la derecha) activa el modo arrastre para **mover el orden**; desliza una fila para **eliminar/duplicar**.
 4. **Micrófono** activa el monitoreo en tiempo real (usa auriculares para evitar acoples).

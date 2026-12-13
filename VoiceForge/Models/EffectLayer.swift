@@ -22,6 +22,11 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     // Reverb (AVAudioUnitReverb)
     var reverbPreset: Int
 
+    // Reverb vintage (Reverb2)
+    var reverbDecay: Double
+    var reverbDamping: Double
+    var reverbRandomize: Double
+
     // Delay (AVAudioUnitDelay) y filtro
     var delayTime: Double
     var feedback: Double
@@ -63,6 +68,9 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         self.overlap = 8
         self.rate = 1
         self.reverbPreset = 3
+        self.reverbDecay = 2.0
+        self.reverbDamping = 1.0
+        self.reverbRandomize = 50
         self.delayTime = 0.3
         self.feedback = 30
         self.cutoff = 12000
@@ -90,6 +98,12 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         case .reverb:
             wetDry = 35
             reverbPreset = 3
+        case .reverbVintage:
+            wetDry = 35
+            reverbDecay = 2.0
+            reverbDamping = 1.0
+            reverbRandomize = 50
+            makeupGain = 0
         case .delay:
             wetDry = 30
             delayTime = 0.30
@@ -131,6 +145,8 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         case .reverb:
             let preset = PresetNames.reverb[safe: reverbPreset] ?? "Reverb"
             return "\(preset) · \(Int(wetDry.rounded()))% mezcla"
+        case .reverbVintage:
+            return String(format: "Cola %.1f s · %d%% mezcla", reverbDecay, Int(wetDry.rounded()))
         case .delay:
             return String(format: "%.2f s · eco %d%%", delayTime, Int(feedback.rounded()))
         case .distortion:
@@ -157,6 +173,7 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, type, isEnabled, name, wetDry
         case pitchCents, overlap, rate, reverbPreset
+        case reverbDecay, reverbDamping, reverbRandomize
         case delayTime, feedback, cutoff
         case distortionPreset, preGain
         case lowGain, midGain, highGain
@@ -185,6 +202,9 @@ extension EffectLayer {
         overlap = try container.decodeIfPresent(Double.self, forKey: .overlap) ?? overlap
         rate = try container.decodeIfPresent(Double.self, forKey: .rate) ?? rate
         reverbPreset = try container.decodeIfPresent(Int.self, forKey: .reverbPreset) ?? reverbPreset
+        reverbDecay = try container.decodeIfPresent(Double.self, forKey: .reverbDecay) ?? reverbDecay
+        reverbDamping = try container.decodeIfPresent(Double.self, forKey: .reverbDamping) ?? reverbDamping
+        reverbRandomize = try container.decodeIfPresent(Double.self, forKey: .reverbRandomize) ?? reverbRandomize
         delayTime = try container.decodeIfPresent(Double.self, forKey: .delayTime) ?? delayTime
         feedback = try container.decodeIfPresent(Double.self, forKey: .feedback) ?? feedback
         cutoff = try container.decodeIfPresent(Double.self, forKey: .cutoff) ?? cutoff

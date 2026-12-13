@@ -17,6 +17,11 @@ enum NativeEffectAvailability {
         componentSubType: UInt32(kAudioUnitSubType_PeakLimiter)
     )
 
+    static let reverb2: Bool = isSupported(
+        componentType: UInt32(kAudioUnitType_Effect),
+        componentSubType: UInt32(kAudioUnitSubType_Reverb2)
+    )
+
     private static func isSupported(componentType: OSType, componentSubType: OSType) -> Bool {
         let description = AudioComponentDescription(
             componentType: componentType,

@@ -521,6 +521,18 @@ final class VoiceEngine: ObservableObject {
             configureEQ(unit, layer: layer)
             return unit
 
+        case .reverbVintage:
+            let description = AudioComponentDescription(
+                componentType: UInt32(kAudioUnitType_Effect),
+                componentSubType: UInt32(kAudioUnitSubType_Reverb2),
+                componentManufacturer: UInt32(kAudioUnitManufacturer_Apple),
+                componentFlags: 0,
+                componentFlagsMask: 0
+            )
+            let unit = AVAudioUnitEffect(audioComponentDescription: description)
+            applyVintageReverb(unit, layer: layer)
+            return unit
+
         case .filter:
             let unit = AVAudioUnitEQ(numberOfBands: 1)
             configureFilter(unit, layer: layer)
@@ -600,6 +612,8 @@ final class VoiceEngine: ObservableObject {
                     Self.applyCompressor(effect, layer: layer)
                 case .limiter:
                     Self.applyLimiter(effect, layer: layer)
+                case .reverbVintage:
+                    Self.applyVintageReverb(effect, layer: layer)
                 default:
                     break
                 }
@@ -667,6 +681,15 @@ final class VoiceEngine: ObservableObject {
         setParameter(unit, UInt32(kLimiterParam_PreGain), Float(max(-40, min(40, layer.limiterPreGain))))
         setParameter(unit, UInt32(kLimiterParam_AttackTime), Float(max(0.001, min(0.03, layer.limiterAttack))))
         setParameter(unit, UInt32(kLimiterParam_DecayTime), Float(max(0.001, min(0.06, layer.limiterDecay))))
+    }
+
+    private static func applyVintageReverb(_ effect: AVAudioUnitEffect, layer: EffectLayer) {
+        let unit = effect.audioUnit
+        setParameter(unit, UInt32(kReverb2Param_DryWetMix), Float(max(0, min(100, layer.wetDry))))
+        setParameter(unit, UInt32(kReverb2Param_Gain), Float(max(-20, min(20, layer.makeupGain))))
+        setParameter(unit, UInt32(kReverb2Param_DecayTimeAt0Hz), Float(max(0.1, min(20, layer.reverbDecay))))
+        setParameter(unit, UInt32(kReverb2Param_DecayTimeAtNyquist), Float(max(0.1, min(20, layer.reverbDamping))))
+        setParameter(unit, UInt32(kReverb2Param_RandomizeReflections), Float(max(0, min(100, layer.reverbRandomize))))
     }
 
     private static func reverbPreset(for layer: EffectLayer) -> AVAudioUnitReverbPreset {

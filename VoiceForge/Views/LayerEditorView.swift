@@ -151,6 +151,8 @@ struct LayerEditorView: View {
                     distortionControls(layer: layer)
                 case .equalizer:
                     equalizerControls(layer: layer)
+                case .reverbVintage:
+                    reverbVintageControls(layer: layer)
                 case .filter:
                     filterControls(layer: layer)
                 case .compressor:
@@ -442,6 +444,58 @@ struct LayerEditorView: View {
         }
 
         Text("Un corte de medios y más graves da una voz profunda de locutor. Más agudos y menos graves suena a radio antigua o intercomunicador.")
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.36))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Reverb vintage
+
+    @ViewBuilder
+    private func reverbVintageControls(layer: Binding<EffectLayer>) -> some View {
+        let tint = layer.wrappedValue.type.tint
+
+        ParamSlider(
+            title: "Mezcla húmeda",
+            valueText: String(format: "%.0f%%", layer.wrappedValue.wetDry),
+            value: layer.wetDry,
+            range: 0...100,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Cola en graves",
+            valueText: String(format: "%.1f s", layer.wrappedValue.reverbDecay),
+            value: layer.reverbDecay,
+            range: 0.1...10,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Cola en agudos",
+            valueText: String(format: "%.1f s", layer.wrappedValue.reverbDamping),
+            value: layer.reverbDamping,
+            range: 0.1...10,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Aleatoriedad",
+            valueText: String(format: "%.0f", layer.wrappedValue.reverbRandomize),
+            value: layer.reverbRandomize,
+            range: 0...100,
+            tint: tint
+        )
+
+        ParamSlider(
+            title: "Ganancia",
+            valueText: String(format: "%+.0f dB", layer.wrappedValue.makeupGain),
+            value: layer.makeupGain,
+            range: -12...12,
+            tint: tint
+        )
+
+        Text("Reverb algorítmica clásica de Apple (Reverb2): cola más larga y brillante que los presets de AVAudioUnitReverb. Bajar la cola en agudos la oscurece.")
             .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.36))
             .fixedSize(horizontal: false, vertical: true)
