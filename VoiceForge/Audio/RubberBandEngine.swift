@@ -319,7 +319,11 @@ enum RubberBandFactory {
             unit = node
             semaphore.signal()
         }
-        semaphore.wait()
+
+        // Nunca bloqueamos para siempre: si el AU no responde en 3 s, paso transparente.
+        if semaphore.wait(timeout: .now() + 3) == .timedOut {
+            NSLog("VoiceForge: timeout registrando RubberBandAU")
+        }
 
         if let unit {
             return unit
