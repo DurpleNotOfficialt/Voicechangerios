@@ -59,6 +59,28 @@ final class OlaRing {
         end += max(0, min(frames, capacity - count))
     }
 
+    /// Abre hueco hasta `index` dejando ceros, para poder acumular encima.
+    func extend(until index: Int) {
+        guard index > end else { return }
+        let limit = min(index, floorIndex + capacity)
+        guard limit > end else { return }
+        let channels = buffers.count
+        var cursor = end
+        while cursor < limit {
+            let slot = cursor & mask
+            for channel in 0..<channels { buffers[channel][slot] = 0 }
+            cursor += 1
+        }
+        end = limit
+    }
+
+    /// Suma `value` en el índice absoluto (acumulador overlap-add).
+    @inline(__always)
+    func add(channel: Int, _ index: Int, _ value: Float) {
+        guard index >= floorIndex, index < end else { return }
+        buffers[channel][index & mask] += value
+    }
+
     /// Muestra en el índice absoluto; fuera de lo retenido vale cero.
     @inline(__always)
     func sample(_ channel: Int, _ index: Int) -> Float {
@@ -71,20 +93,16 @@ final class OlaRing {
     }
 }
 
-/// Réplica del motor **OLA** de Logo Editing Pro, tal como suena allí.
+/// Réplica del motor **OLA** de Logo Editing Pro, con el mismo sonido que allí.
 ///
-/// Es `@audio/shift-ola` sobre `@audio/stretch-wsola` con `delta = 0` —estiramiento
-/// overlap-add sin búsqueda de similitud, segmentos colocados en su posición nominal—
-/// seguido de un remuestreo sinc de 8 lóbulos (ventana Hann) con corte anti-alias de
-/// `1/paso`. Mismos parámetros y mismos límites que la app original:
-/// ventana de 512…4096 muestras (2048 por defecto) y salto de 64…512 (512 por defecto).
+/// Es el OLA de la librería embebida en esa app: estiramiento por overlap-add con
+/// ventana Hann de `frameSize` muestras, salto de análisis `salto / ratio` y salto de
+/// síntesis `salto`, sin búsqueda de similitud (`delta = 0`); cada muestra se divide
+/// entre la suma de ventanas que la cubren, y después un remuestreo sinc de 8 lóbulos
+/// con corte anti-alias `1/paso` devuelve la señal a su duración original.
 ///
-/// Detalles que se copian uno a uno del original:
-/// - geometría: `H = max(2, min(S-1, salto))`, `O = min(S-H, H)`;
-/// - el segmento `k` lee en `round((k·H + S/2)/ratio − S/2)`, nunca antes del inicio;
-/// - los dos primeros tramos se cruzan con coseno/seno y ganancia `1/√(1+2ρ·cos·sen)`,
-///   donde `ρ` es la correlación normalizada de la media de los canales;
-/// - el resto del segmento se copia tal cual (el waveform no se resintetiza).
+/// Parámetros y límites idénticos al original: ventana de 512…4096 muestras (2048 por
+/// defecto) y salto de 64…512 (512 por defecto, nunca mayor que media ventana).
 final class OlaPitch {
 
     private let channels: Int
@@ -97,7 +115,7 @@ final class OlaPitch {
     // Geometría derivada.
     private var frame = 2048
     private var hop = 512
-    private var overlap = 512
+    private var analysisHop: Double = 512
     private var ratio: Double = 1
     private var step: Double = 1
     private var cutoff: Double = 1
@@ -110,14 +128,17 @@ final class OlaPitch {
     private var sinDP: Double = 0
 
     private let input: OlaRing
+    private let accum: OlaRing
     private let stretched: OlaRing
     private let scratch: UnsafeMutablePointer<Float>
-    private let mean: UnsafeMutablePointer<Float>
+    private let window: UnsafeMutablePointer<Float>
     private let scratchCapacity: Int
+    private var windowFrame = 0
 
     // Estado del estiramiento.
-    private var k = 0
-    private var cont = -1
+    private var analysis: Double = 0
+    private var m = 0
+    private var emitted = 0
     private var outIndex = 0
 
     init(sampleRate: Double, channels: Int = 2) {
@@ -125,25 +146,27 @@ final class OlaPitch {
         let capacity = 4096
         self.channels = count
         self.scratchCapacity = capacity
-        input = OlaRing(channels: count + 1, capacity: 32768)
+        input = OlaRing(channels: count, capacity: 32768)
+        accum = OlaRing(channels: count + 1, capacity: 16384)
         stretched = OlaRing(channels: count, capacity: 16384)
         scratch = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
         scratch.initialize(repeating: 0, count: capacity)
-        mean = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
-        mean.initialize(repeating: 0, count: capacity)
+        window = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+        window.initialize(repeating: 0, count: capacity)
         updateGeometry()
     }
 
     deinit {
         scratch.deallocate()
-        mean.deallocate()
+        window.deallocate()
     }
 
     // MARK: - Configuración
 
-    func configure(semitones: Double, window: Double, hop hopValue: Double, reset: Bool) {
-        let newFrame = max(512, min(4096, Int(window.rounded())))
-        let newHop = max(64, min(512, Int(hopValue.rounded())))
+    func configure(semitones: Double, window windowSize: Double, hop hopValue: Double, reset: Bool) {
+        let newFrame = max(512, min(4096, Int(windowSize.rounded())))
+        // Como en el original, el salto nunca pasa de media ventana.
+        let newHop = min(max(64, min(512, Int(hopValue.rounded()))), max(64, newFrame / 2))
         let geometryChanged = newFrame != frameSize || newHop != hopSize
 
         self.semitones = semitones
@@ -156,17 +179,19 @@ final class OlaPitch {
 
     func reset() {
         input.reset()
+        accum.reset()
         stretched.reset()
-        k = 0
-        cont = -1
+        analysis = 0
+        m = 0
+        emitted = 0
         outIndex = 0
     }
 
     private func updateGeometry() {
         frame = max(4, frameSize)
-        hop = max(2, min(frame - 1, hopSize))
-        overlap = max(1, min(frame - hop, hop))
+        hop = max(2, min(frame / 2, hopSize))
         ratio = pow(2.0, semitones / 12.0)
+        analysisHop = Double(hop) / ratio
         step = ratio
         cutoff = step > 1 ? 1.0 / step : 1.0
         halfWidth = max(1, Int((8.0 / cutoff).rounded(.up)))
@@ -176,6 +201,17 @@ final class OlaPitch {
         sinDT = sin(dTheta)
         cosDP = cos(dPhi)
         sinDP = sin(dPhi)
+        updateWindow()
+    }
+
+    /// Ventana Hann del original: `0.5 · (1 − cos(2π·i/frame))`.
+    private func updateWindow() {
+        guard windowFrame != frame else { return }
+        windowFrame = frame
+        for index in 0..<frame {
+            let phase = 2.0 * Double.pi * Double(index) / Double(frame)
+            window[index] = Float(0.5 * (1 - cos(phase)))
+        }
     }
 
     // MARK: - Proceso
@@ -189,6 +225,7 @@ final class OlaPitch {
 
         writeInput(left: left, right: right, frames: frames)
         generate()
+        flushStretch()
         render(outLeft: outLeft, outRight: outRight, frames: frames)
         trim()
     }
@@ -199,78 +236,67 @@ final class OlaPitch {
             let free = input.writable(frames - offset)
             guard free > 0 else { return }
             let take = min(free, scratchCapacity)
-
             input.write(channel: 0, from: left + offset, frames: take)
-            input.write(channel: 1, from: right + offset, frames: take)
-            for index in 0..<take {
-                mean[index] = 0.5 * (left[offset + index] + right[offset + index])
-            }
-            input.write(channel: 2, from: UnsafePointer(mean), frames: take)
+            if channels > 1 { input.write(channel: 1, from: right + offset, frames: take) }
             input.commit(take)
-
             offset += take
         }
     }
 
-    /// Genera todos los segmentos que la entrada disponible permite, como hace el
-    /// original mientras el audio no ha terminado (`end = ∞` durante la escritura).
+    /// Añade todos los segmentos que la entrada disponible permite. En el original el
+    /// final se conoce de antemano; en directo el flujo no tiene final, así que solo se
+    /// espera a tener la ventana completa de cada segmento.
     private func generate() {
-        let half = 0.5 * Double(frame)
-        while stretched.writable(hop) >= hop {
-            let centre = (Double(k) * Double(hop) + half) / ratio
-            let place = max(0, Int((centre - half).rounded()))
-            if max(place, cont) + frame > input.end { return }
-            emitSegment(place: place)
+        while true {
+            let start = Int(analysis.rounded())
+            if start + frame > input.end { return }
+            if m + frame - emitted > accum.capacity - 8 { return }
+            addSegment(start: start, at: m)
+            analysis += analysisHop
+            m += hop
         }
     }
 
-    private func emitSegment(place: Int) {
-        var r = place
-        var rho = 1.0
+    private func addSegment(start: Int, at outStart: Int) {
+        accum.extend(until: outStart + frame)
+        let weightChannel = channels
 
-        if k == 0 {
-            r = 0
-        } else if place != cont {
-            var xy = 0.0
-            var xx = 0.0
-            var yy = 0.0
-            for index in 0..<overlap {
-                let p = Double(input.sample(2, cont + index))
-                let q = Double(input.sample(2, place + index))
-                xy += p * q
-                xx += p * p
-                yy += q * q
-            }
-            rho = (xx > 0 && yy > 0) ? xy / (xx * yy).squareRoot() : 0
-            rho = max(-0.5, min(1, rho))
-        }
-
-        let crossfade = k > 0 && r != cont
         for channel in 0..<channels {
-            var index = 0
-            if crossfade {
-                let total = Double(overlap)
-                for i in 0..<overlap {
-                    let t = (Double(i) + 0.5) / total * Double.pi / 2
-                    let cs = cos(t)
-                    let sn = sin(t)
-                    let gain = 1.0 / (1.0 + 2.0 * rho * cs * sn).squareRoot()
-                    let a = Double(input.sample(channel, cont + i))
-                    let b = Double(input.sample(channel, r + i))
-                    scratch[i] = Float(gain * (cs * a + sn * b))
-                }
-                index = overlap
+            for index in 0..<frame {
+                let gain = window[index]
+                if gain == 0 { continue }
+                let value = input.sample(channel, start + index) * gain
+                accum.add(channel: channel, outStart + index, value)
             }
-            while index < hop {
-                scratch[index] = input.sample(channel, r + index)
-                index += 1
-            }
-            stretched.write(channel: channel, from: UnsafePointer(scratch), frames: hop)
         }
+        for index in 0..<frame {
+            let gain = window[index]
+            if gain == 0 { continue }
+            accum.add(channel: weightChannel, outStart + index, gain)
+        }
+    }
 
-        stretched.commit(hop)
-        cont = r + hop
-        k += 1
+    /// Pasa al anillo de estiramiento las muestras ya definitivas: ninguna ventana
+    /// futura puede tocarlas porque el siguiente segmento empieza en `m`.
+    private func flushStretch() {
+        while emitted < m {
+            let free = stretched.writable(64)
+            guard free > 0 else { return }
+            let take = min(min(free, 64), m - emitted)
+            guard take > 0 else { return }
+
+            for channel in 0..<channels {
+                for index in 0..<take {
+                    let weight = accum.sample(channels, emitted + index)
+                    scratch[index] = weight > 1e-8
+                        ? accum.sample(channel, emitted + index) / weight
+                        : 0
+                }
+                stretched.write(channel: channel, from: UnsafePointer(scratch), frames: take)
+            }
+            stretched.commit(take)
+            emitted += take
+        }
     }
 
     private func render(outLeft: UnsafeMutablePointer<Float>,
@@ -283,7 +309,11 @@ final class OlaPitch {
             let fraction = position - Double(base)
             if base + halfWidth >= stretched.end { break }
             outLeft[produced] = sincValue(0, base, fraction)
-            outRight[produced] = sincValue(1, base, fraction)
+            if channels > 1 {
+                outRight[produced] = sincValue(1, base, fraction)
+            } else {
+                outRight[produced] = outLeft[produced]
+            }
             outIndex += 1
             produced += 1
         }
@@ -294,15 +324,14 @@ final class OlaPitch {
     }
 
     private func trim() {
-        let keepStretched = Int(Double(outIndex) * step) - halfWidth - 2
-        stretched.trim(to: keepStretched)
-        let keepInput = cont - 2 * frame - 64
-        input.trim(to: keepInput)
+        stretched.trim(to: Int(Double(outIndex) * step) - halfWidth - 2)
+        accum.trim(to: emitted)
+        input.trim(to: Int(analysis.rounded()) - 4)
     }
 
-    /// Lectura sinc con ventana Hann y rotación por suma de ángulos, idéntica a
-    /// `sincAccumulate` de `@audio/resample-sinc`: los taps fuera de rango se descartan y
-    /// se divide entre el peso acumulado, así el borde pierde taps pero no ganancia.
+    /// Lectura sinc con ventana Hann y rotación por suma de ángulos, idéntica a la de
+    /// `@audio/resample-sinc`: los taps fuera de rango se descartan y se divide entre el
+    /// peso acumulado, así el borde pierde taps pero no ganancia.
     @inline(__always)
     private func sincValue(_ channel: Int, _ base: Int, _ fraction: Double) -> Float {
         let width = Double(halfWidth)
