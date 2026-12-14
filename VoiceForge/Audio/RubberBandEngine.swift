@@ -231,7 +231,7 @@ final class RubberBandAU: AUAudioUnit {
         }
         rubberband_process(state, inputPointers, UInt32(frames), 0)
 
-        let available = max(0, rubberband_available(state))
+        let available = max(0, Int(rubberband_available(state)))
         let take = min(available, scratchCapacity)
         if take > 0 {
             for channel in 0..<channels {
