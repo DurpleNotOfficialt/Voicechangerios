@@ -847,7 +847,7 @@ final class VoiceEngine: ObservableObject {
 
         // Normaliza la suma para que 4 voces no saturen la entrada del siguiente efecto.
         let total = max(0, layer.dryLevel) + voices.reduce(0) { $0 + max(0, $1.level) }
-        let gain = total > 1 ? 1 / sqrt(total) : 1
+        let gain = total > 1 ? 1 / total : 1
         stage.sumMixer?.outputVolume = Float(max(0.05, min(1, gain)))
     }
 
@@ -1332,9 +1332,20 @@ final class VoiceEngine: ObservableObject {
 
     private static func loadLayers() -> [EffectLayer] {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode([EffectLayer].self, from: data) else {
+              var decoded = try? JSONDecoder().decode([EffectLayer].self, from: data) else {
             return []
         }
+
+        // Migración v2.5: el MultiPitch ya no mezcla la voz original por defecto.
+        let migrationKey = "voiceforge.migrated.dry0"
+        if !UserDefaults.standard.bool(forKey: migrationKey) {
+            for index in decoded.indices where decoded[index].type == .pitch {
+                decoded[index].dryLevel = 0
+            }
+            UserDefaults.standard.set(true, forKey: migrationKey)
+            saveLayers(decoded)
+        }
+
         return decoded
     }
 

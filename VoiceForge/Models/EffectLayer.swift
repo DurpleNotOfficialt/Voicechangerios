@@ -116,7 +116,7 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         self.pitchCents = 0
         self.overlap = 8
         self.voices = []
-        self.dryLevel = 0.8
+        self.dryLevel = 0
         self.nodeParams = AudioKitCatalog.defaults(for: type)
         self.rate = 1
         self.reverbPreset = 3
@@ -146,12 +146,13 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         case .pitch:
             pitchCents = 0
             voices = [
-                PitchVoice(semitones: 12, level: 0.60, pan: 0.35),
-                PitchVoice(semitones: -12, level: 0.60, pan: -0.35),
-                PitchVoice(semitones: 9, level: 0.50, pan: 0.15),
-                PitchVoice(semitones: 4, level: 0.50, pan: -0.15)
+                PitchVoice(semitones: 12, level: 0.55, pan: 0.35),
+                PitchVoice(semitones: -12, level: 0.55, pan: -0.35),
+                PitchVoice(semitones: 9, level: 0.45, pan: 0.15),
+                PitchVoice(semitones: 4, level: 0.45, pan: -0.15)
             ]
-            dryLevel = 0.8
+            // Sin voz original: solo se oyen las voces transformadas.
+            dryLevel = 0
         case .speed:
             rate = 1
         case .reverb:
@@ -199,7 +200,8 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         switch type {
         case .pitch:
             let list = voices.map { String(format: "%+.0f", $0.semitones) }.joined(separator: " ")
-            return "\(voices.count) voces · \(list) st"
+            let dry = dryLevel < 0.01 ? " · solo voces" : ""
+            return "\(voices.count) voces · \(list) st\(dry)"
         case .speed:
             return String(format: "Velocidad x%.2f", rate)
         case .reverb:
@@ -263,6 +265,7 @@ extension EffectLayer {
         wetDry = try container.decodeIfPresent(Double.self, forKey: .wetDry) ?? wetDry
         pitchCents = try container.decodeIfPresent(Double.self, forKey: .pitchCents) ?? pitchCents
         dryLevel = try container.decodeIfPresent(Double.self, forKey: .dryLevel) ?? dryLevel
+
         if let decodedParams = try container.decodeIfPresent([String: Double].self, forKey: .nodeParams) {
             nodeParams.merge(decodedParams) { _, new in new }
         }

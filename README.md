@@ -102,7 +102,9 @@ El fan-out usa `AVAudioConnectionPoint`: una salida alimenta a la vez la señal 
 
 ### Cómo suena el MultiPitch
 
-Cada voz es un `AVAudioUnitTimePitch` independiente en paralelo: se suman con su propio nivel y paneo y se mezclan con la señal seca. Con `12 −12 9 4` obtienes dos octavas, una sexta y una tercera sonando a la vez sobre tu voz. La suma se normaliza automáticamente para no saturar la capa siguiente.
+La **voz original** va a 0 % por defecto: solo suenan las voces transformadas. El slider «Voz original» la devuelve si la quieres mezclar.
+
+Cada voz es un motor de pitch independiente en paralelo: se suman con su propio nivel y paneo y se mezclan con la señal seca. Con `12 −12 9 4` obtienes dos octavas, una sexta y una tercera sonando a la vez sobre tu voz. La suma se normaliza automáticamente para no saturar la capa siguiente.
 
 ---
 

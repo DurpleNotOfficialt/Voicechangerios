@@ -219,21 +219,23 @@ struct LayerEditorView: View {
             .disabled(layer.wrappedValue.voices.count >= VoiceEngine.maxVoices)
         }
 
+        ParamSlider(
+            title: "Voz original",
+            valueText: layer.wrappedValue.dryLevel < 0.01
+                ? "0% · solo voces"
+                : String(format: "%.0f%%", layer.wrappedValue.dryLevel * 100),
+            value: layer.dryLevel,
+            range: 0...1,
+            tint: tint
+        )
+
         ForEach(layer.voices) { $voice in
             voiceEditor(voice: $voice, tint: tint) {
                 removeVoice(voice.id, from: layer)
             }
         }
 
-        ParamSlider(
-            title: "Señal seca",
-            valueText: String(format: "%.0f%%", layer.wrappedValue.dryLevel * 100),
-            value: layer.dryLevel,
-            range: 0...1,
-            tint: tint
-        )
-
-        Text("Cada voz afina tu voz en paralelo y suena a la vez, con su propio motor de pitch. +12 y −12 son octavas; +9 y +4 armonizan. Ejemplo: 12 −12 9 4.")
+        Text("Cada voz afina tu voz en paralelo y suena a la vez, con su propio motor de pitch. «Voz original» al 0 % deja solo las voces transformadas: súbela si quieres oír también tu voz sin procesar.")
             .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.36))
             .fixedSize(horizontal: false, vertical: true)
