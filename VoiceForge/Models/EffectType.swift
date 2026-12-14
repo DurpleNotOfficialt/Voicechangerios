@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Tipos de capa disponibles. Todos se implementan con Audio Units nativos de Apple:
-/// `AVAudioUnitTimePitch`, `AVAudioUnitVarispeed`, `AVAudioUnitReverb`,
-/// `AVAudioUnitDelay`, `AVAudioUnitDistortion`, `AVAudioUnitEQ`,
-/// y las unidades `DynamicsProcessor` y `PeakLimiter` de AudioToolbox.
+/// Tipos de capa disponibles. Los primeros se implementan con Audio Units nativos de
+/// Apple (`AVAudioUnitTimePitch`, `AVAudioUnitVarispeed`, `AVAudioUnitReverb`,
+/// `AVAudioUnitDelay`, `AVAudioUnitDistortion`, `AVAudioUnitEQ`, `DynamicsProcessor`
+/// y `PeakLimiter`); el resto usa el DSP de AudioKit / Soundpipe (SPM).
 enum EffectType: String, CaseIterable, Codable, Identifiable {
     case pitch
     case speed
@@ -15,6 +15,21 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     case filter
     case compressor
     case limiter
+
+    // AudioKit / Soundpipe
+    case chorus
+    case phaser
+    case tremolo
+    case vibrato
+    case autoWah
+    case bitcrusher
+    case formant
+    case moog
+    case saturation
+    case granularPitch
+    case zitaReverb
+    case resonator
+    case variableDelay
 
     var id: String { rawValue }
 
@@ -30,6 +45,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .filter: return "Filtro"
         case .compressor: return "Compresor"
         case .limiter: return "Limitador"
+        default: return AudioKitCatalog.entry(for: self)?.title ?? rawValue
         }
     }
 
@@ -45,6 +61,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .filter: return "Paso bajo, alto, banda y resonancias"
         case .compressor: return "Nivela la voz y controla los picos"
         case .limiter: return "Evita saturación al final de la cadena"
+        default: return AudioKitCatalog.entry(for: self)?.summary ?? ""
         }
     }
 
@@ -60,6 +77,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .filter: return "line.3.horizontal.decrease"
         case .compressor: return "arrow.down.right.and.arrow.up.left"
         case .limiter: return "arrow.up.to.line"
+        default: return AudioKitCatalog.entry(for: self)?.icon ?? "waveform"
         }
     }
 
@@ -75,6 +93,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .filter: return Color(red: 0.30, green: 0.85, blue: 0.92)
         case .compressor: return Color(red: 0.45, green: 0.90, blue: 0.55)
         case .limiter: return Color(red: 1.00, green: 0.75, blue: 0.35)
+        default: return AudioKitCatalog.entry(for: self)?.tint ?? AppTheme.accent
         }
     }
 
@@ -91,6 +110,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .filter: return "AVAudioUnitEQ · 1 banda"
         case .compressor: return "DynamicsProcessor"
         case .limiter: return "PeakLimiter"
+        default: return AudioKitCatalog.entry(for: self)?.unitName ?? "AudioKit"
         }
     }
 
@@ -100,7 +120,8 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
         case .compressor: return NativeEffectAvailability.dynamicsProcessor
         case .reverbVintage: return NativeEffectAvailability.reverb2
         case .limiter: return NativeEffectAvailability.peakLimiter
-        default: return true
+        case .pitch, .speed, .reverb, .delay, .distortion, .equalizer, .filter: return true
+        default: return AudioKitCatalog.entry(for: self) != nil
         }
     }
 

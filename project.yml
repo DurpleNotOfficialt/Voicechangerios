@@ -18,6 +18,14 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     CLANG_ENABLE_MODULES: YES
 
+packages:
+  AudioKit:
+    url: https://github.com/AudioKit/AudioKit
+    from: 5.6.0
+  SoundpipeAudioKit:
+    url: https://github.com/AudioKit/SoundpipeAudioKit
+    from: 5.6.0
+
 targets:
   VoiceForge:
     type: application
@@ -27,6 +35,9 @@ targets:
       - path: VoiceForge
         excludes:
           - "Info.plist"
+    dependencies:
+      - package: AudioKit
+      - package: SoundpipeAudioKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arena.voiceforge

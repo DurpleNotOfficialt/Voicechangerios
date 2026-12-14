@@ -35,6 +35,9 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     var voices: [PitchVoice]
     var dryLevel: Double
 
+    // Efectos de AudioKit / Soundpipe: valores por identificador de parámetro
+    var nodeParams: [String: Double]
+
     // Velocidad (AVAudioUnitVarispeed)
     var rate: Double
 
@@ -87,6 +90,7 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         self.overlap = 8
         self.voices = []
         self.dryLevel = 0.8
+        self.nodeParams = AudioKitCatalog.defaults(for: type)
         self.rate = 1
         self.reverbPreset = 3
         self.reverbDecay = 2.0
@@ -194,13 +198,15 @@ struct EffectLayer: Identifiable, Codable, Hashable {
             )
         case .limiter:
             return String(format: "Pre-ganancia %+.0f dB · techo 0 dB", limiterPreGain)
+        default:
+            return AudioKitCatalog.summarize(type: type, values: nodeParams)
         }
     }
 
     enum CodingKeys: String, CodingKey {
         case id, type, isEnabled, name, wetDry
         case pitchCents, overlap, rate, reverbPreset
-        case voices, dryLevel
+        case voices, dryLevel, nodeParams
         case reverbDecay, reverbDamping, reverbRandomize
         case delayTime, feedback, cutoff
         case distortionPreset, preGain
@@ -228,6 +234,9 @@ extension EffectLayer {
         wetDry = try container.decodeIfPresent(Double.self, forKey: .wetDry) ?? wetDry
         pitchCents = try container.decodeIfPresent(Double.self, forKey: .pitchCents) ?? pitchCents
         dryLevel = try container.decodeIfPresent(Double.self, forKey: .dryLevel) ?? dryLevel
+        if let decodedParams = try container.decodeIfPresent([String: Double].self, forKey: .nodeParams) {
+            nodeParams.merge(decodedParams) { _, new in new }
+        }
         if let decodedVoices = try container.decodeIfPresent([PitchVoice].self, forKey: .voices) {
             voices = decodedVoices
         } else if type == .pitch, pitchCents != 0 {

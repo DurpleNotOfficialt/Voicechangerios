@@ -159,9 +159,36 @@ struct LayerEditorView: View {
                     compressorControls(layer: layer)
                 case .limiter:
                     limiterControls(layer: layer)
+                default:
+                    audioKitControls(layer: layer)
                 }
             }
         }
+    }
+
+    // MARK: - Efectos de AudioKit
+
+    @ViewBuilder
+    private func audioKitControls(layer: Binding<EffectLayer>) -> some View {
+        let tint = layer.wrappedValue.type.tint
+
+        ForEach(AudioKitCatalog.parameters(for: layer.wrappedValue.type)) { spec in
+            ParamSlider(
+                title: spec.label,
+                valueText: spec.format(layer.wrappedValue.nodeParams[spec.id] ?? spec.defaultValue),
+                value: Binding(
+                    get: { layer.wrappedValue.nodeParams[spec.id] ?? spec.defaultValue },
+                    set: { layer.wrappedValue.nodeParams[spec.id] = $0 }
+                ),
+                range: spec.range,
+                tint: tint
+            )
+        }
+
+        Text("DSP de AudioKit / Soundpipe. Puedes combinar esta capa con las nativas: el orden manda.")
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.36))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - MultiPitch

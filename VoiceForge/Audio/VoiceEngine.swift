@@ -73,6 +73,7 @@ final class VoiceEngine: ObservableObject {
         let type: EffectType
         var nodes: [AVAudioNode] = []
         var unit: AVAudioUnit?
+        var audioKitNode: AVAudioNode?
         var pitchUnits: [AVAudioUnitTimePitch] = []
         var voiceMixers: [AVAudioMixerNode] = []
         var sumMixer: AVAudioMixerNode?
@@ -114,6 +115,8 @@ final class VoiceEngine: ObservableObject {
 
     init() {
         layers = Self.loadLayers()
+
+        AudioKitCatalog.configure()
 
         engine.attach(sourceMixer)
         engine.attach(playerNode)
@@ -512,6 +515,15 @@ final class VoiceEngine: ObservableObject {
         if layer.type == .pitch {
             return buildMultiPitch(layer: layer, stage: stage, upstream: upstream, format: format)
         }
+
+        if let akNode = AudioKitCatalog.makeNode(for: layer.type) {
+            engine.attach(akNode)
+            stage.nodes = [akNode]
+            stage.audioKitNode = akNode
+            engine.connect(upstream, to: akNode, format: format)
+            return akNode
+        }
+
         let unit = Self.makeUnit(for: layer)
         engine.attach(unit)
         stage.nodes = [unit]
@@ -658,6 +670,11 @@ final class VoiceEngine: ObservableObject {
             let unit = AVAudioUnitEffect(audioComponentDescription: description)
             applyLimiter(unit, layer: layer)
             return unit
+
+        default:
+            // Los efectos de AudioKit se construyen en build(); esto es solo un paso transparente.
+            let eq = AVAudioUnitEQ(numberOfBands: 0)
+            return eq
         }
     }
 
@@ -668,6 +685,8 @@ final class VoiceEngine: ObservableObject {
         for (stage, layer) in zip(stages, enabled) {
             if layer.type == .pitch {
                 applyMultiPitch(stage: stage, layer: layer)
+            } else if let akNode = stage.audioKitNode {
+                AudioKitCatalog.apply(akNode, values: layer.nodeParams)
             } else if let unit = stage.unit {
                 applyUnit(unit, layer: layer)
             }
