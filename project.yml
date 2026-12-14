@@ -19,6 +19,8 @@ settings:
     CLANG_ENABLE_MODULES: YES
 
 packages:
+  RubberBand:
+    path: Vendor/RubberBand
   AudioKit:
     url: https://github.com/AudioKit/AudioKit
     from: 5.6.0
@@ -36,6 +38,7 @@ targets:
         excludes:
           - "Info.plist"
     dependencies:
+      - package: RubberBand
       - package: AudioKit
       - package: SoundpipeAudioKit
     settings:

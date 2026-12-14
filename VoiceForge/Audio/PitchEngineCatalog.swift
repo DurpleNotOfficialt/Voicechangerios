@@ -9,6 +9,7 @@ enum PitchEngine: String, Codable, CaseIterable, Identifiable {
     case newPitch
     case granular
     case ola
+    case rubberBand
 
     var id: String { rawValue }
 }
@@ -106,6 +107,35 @@ enum PitchEngineCatalog {
                     "crossfade": config["crossfade"] ?? 512,
                     "dryWetMix": 1
                 ])
+            }
+        ),
+
+        // Rubber Band: librería C++ de Particular Programs, embebida como paquete SPM.
+        .rubberBand: PitchEngineSpec(
+            title: "Rubber Band",
+            shortTitle: "RubberBand",
+            detail: "Rubber Band 3.3 en modo tiempo real, vía AU propio. Controla la preservación de formantes y el tipo de transitorios.",
+            unitName: "Rubber Band · AU",
+            parameters: [
+                akSpec("formant", "Formantes", 0.5...2.0, 1.0, akPlain),
+                akSpec("transients", "Transitorios", 0...2, 1, { value in
+                    switch Int(value.rounded()) {
+                    case 0: return "suaves"
+                    case 2: return "nítidos"
+                    default: return "mixtos"
+                    }
+                }),
+                akSpec("phase", "Fase", 0...1, 0, { value in
+                    Int(value.rounded()) == 0 ? "laminar" : "independiente"
+                })
+            ],
+            make: { RubberBandFactory.makeNode() },
+            apply: { node, semitones, config in
+                RubberBandFactory.configure(node,
+                                            semitones: semitones,
+                                            formant: config["formant"] ?? 1.0,
+                                            transients: Int((config["transients"] ?? 1).rounded()),
+                                            phase: Int((config["phase"] ?? 0).rounded()))
             }
         ),
 

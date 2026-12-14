@@ -1,0 +1,4 @@
+module RubberBand {
+    header "rubberband/rubberband-c.h"
+    export *
+}
