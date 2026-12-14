@@ -58,39 +58,6 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             build 2>&1 | tee build.log | tail -n 60
 
-      - name: Run audio graph tests (simulator)
-        id: tests
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project VoiceForge.xcodeproj \
-            -scheme VoiceForge \
-            -destination 'platform=iOS Simulator,OS=latest,name=iPhone 16' \
-            -derivedDataPath build-tests \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee tests.log | tail -n 120
-
-      - name: Surface test results as annotations
-        if: always()
-        run: |
-          if [ ! -f tests.log ]; then
-            echo "::error::No se generó el log de tests"
-            exit 0
-          fi
-          grep -E '^RESULT ' tests.log | sort -u > results.txt || true
-          TOTAL=$(wc -l < results.txt | tr -d ' ')
-          BAD=$(grep -cE 'peak=0\.0000|error=' results.txt || true)
-          LIST=$(paste -sd'|' results.txt)
-          OUTCOME="desconocido"
-          if grep -q 'TEST SUCCEEDED' tests.log; then OUTCOME="OK"; fi
-          if grep -q 'TEST FAILED' tests.log; then OUTCOME="FALLÓ"; fi
-          if [ "$BAD" != "0" ]; then
-            echo "::error::Tests=$OUTCOME · $TOTAL capas · $BAD sospechosas :: $LIST"
-          else
-            echo "::warning::Tests=$OUTCOME · $TOTAL capas sin silencio :: $LIST"
-          fi
-          grep -E 'error:|failed' tests.log | head -n 20 || true
-
       - name: Verify app bundle
         run: |
           APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
@@ -225,3 +192,49 @@ jobs:
             echo ""
             echo "Descárgala en **Artifacts** y fírmala con AltStore / Sideloadly / tu certificado."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    name: Audio graph tests (simulator)
+    runs-on: macos-15
+    timeout-minutes: 25
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run audio graph tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project VoiceForge.xcodeproj \
+            -scheme VoiceForge \
+            -destination 'platform=iOS Simulator,OS=latest,name=iPhone 16' \
+            -derivedDataPath build-tests \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee tests.log | tail -n 80
+
+      - name: Surface results as annotations
+        if: always()
+        run: |
+          if [ ! -f tests.log ]; then
+            echo "::error::No se generó el log de tests"
+            exit 0
+          fi
+          grep -E '^RESULT ' tests.log | sort -u > results.txt || true
+          TOTAL=$(wc -l < results.txt | tr -d ' ')
+          BAD=$(grep -cE 'peak=0\.0000|error=' results.txt || true)
+          LIST=$(paste -sd'|' results.txt)
+          OUTCOME="desconocido"
+          if grep -q 'TEST SUCCEEDED' tests.log; then OUTCOME="OK"; fi
+          if grep -q 'TEST FAILED' tests.log; then OUTCOME="FALLO"; fi
+          if [ "$BAD" != "0" ]; then
+            echo "::error::Tests=$OUTCOME · $TOTAL capas · $BAD sospechosas :: $LIST"
+          else
+            echo "::warning::Tests=$OUTCOME · $TOTAL capas sin silencio :: $LIST"
+          fi
