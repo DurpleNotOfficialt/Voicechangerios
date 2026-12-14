@@ -22,7 +22,7 @@ struct PitchEngineSpec {
     /// Configuración propia del motor (se muestra al elegirlo).
     let parameters: [EffectParameterSpec]
     let make: () -> AVAudioNode
-    let apply: (AVAudioNode, Double, [String: Double]) -> Void
+    let apply: (AVAudioNode, Double, [String: Double], Int) -> Void
 }
 
 enum PitchEngineCatalog {
@@ -41,8 +41,9 @@ enum PitchEngineCatalog {
         spec(for: engine).make()
     }
 
-    static func apply(_ node: AVAudioNode, semitones: Double, config: [String: Double], engine: PitchEngine) {
-        spec(for: engine).apply(node, semitones, config)
+    static func apply(_ node: AVAudioNode, semitones: Double, config: [String: Double],
+                      engine: PitchEngine, frames: Int = 0) {
+        spec(for: engine).apply(node, semitones, config, frames)
     }
 
     // MARK: - Motores
@@ -59,7 +60,7 @@ enum PitchEngineCatalog {
                 akSpec("overlap", "Overlap", 3...32, 8, akInt)
             ],
             make: { AVAudioUnitTimePitch() },
-            apply: { node, semitones, config in
+            apply: { node, semitones, config, _ in
                 guard let unit = node as? AVAudioUnitTimePitch else { return }
                 unit.rate = 1
                 unit.pitch = Float(max(-2400, min(2400, semitones * 100)))
@@ -78,7 +79,7 @@ enum PitchEngineCatalog {
                 akSpec("peakLock", "Peak lock", 0...1, 0, akPct)
             ],
             make: { NewPitch(Mixer()).avAudioNode },
-            apply: { node, semitones, config in
+            apply: { node, semitones, config, _ in
                 guard let audioUnit = (node as? AVAudioUnit)?.audioUnit else { return }
                 let cents = Float(max(-2400, min(2400, semitones * 100)))
                 let overlap = Float(max(3, min(32, config["overlap"] ?? 8)))
@@ -100,7 +101,7 @@ enum PitchEngineCatalog {
                 akSpec("crossfade", "Crossfade", 32...2048, 512, akInt)
             ],
             make: { PitchShifter(Mixer()).avAudioNode },
-            apply: { node, semitones, config in
+            apply: { node, semitones, config, _ in
                 AudioKitCatalog.apply(node, values: [
                     "shift": semitones,
                     "windowSize": config["windowSize"] ?? 1024,
@@ -130,7 +131,7 @@ enum PitchEngineCatalog {
                 })
             ],
             make: { RubberBandFactory.makeNode() },
-            apply: { node, semitones, config in
+            apply: { node, semitones, config, _ in
                 RubberBandFactory.configure(node,
                                             semitones: semitones,
                                             formant: config["formant"] ?? 1.0,
@@ -150,11 +151,12 @@ enum PitchEngineCatalog {
                 akSpec("hopSize", "Salto", 64...512, 512, akInt)
             ],
             make: { OlaFactory.makeNode() },
-            apply: { node, semitones, config in
+            apply: { node, semitones, config, frames in
                 OlaFactory.configure(node,
                                      semitones: semitones,
                                      frameSize: config["frameSize"] ?? 2048,
-                                     hopSize: config["hopSize"] ?? 512)
+                                     hopSize: config["hopSize"] ?? 512,
+                                     frames: frames)
             }
         )
     ]

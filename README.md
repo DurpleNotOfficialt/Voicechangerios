@@ -96,7 +96,7 @@ Cada voz elige su propio motor y muestra **su** configuración:
 | **TimePitch** | `AVAudioUnitTimePitch` | overlap (3–32) |
 | **NewPitch** | `AUNewTimePitch` (Apple) | overlap (3–32), peak locking (0–1) |
 | **Granular** | `PitchShifter` (Soundpipe) | ventana (128–4096), crossfade (32–2048) |
-| **OLA** | réplica de **Logo Editing Pro** (`@audio/shift-ola`) | ventana (512–4096, por defecto 2048), salto (64–512, por defecto 512) |
+| **OLA** | réplica **exacta** de Logo Editing Pro (verificada muestra a muestra) | ventana (512–4096, por defecto 2048), salto (64–512, por defecto 512) |
 | **Rubber Band** | `Rubber Band 3.3` (C++, embebido) | formantes (0.5–2), transitorios (suaves/mixtos/nítidos), fase (laminar/independiente) |
 
 El fan-out usa `AVAudioConnectionPoint`: una salida alimenta a la vez la señal seca y todas las voces, y cada voz vuelve a un bus distinto del mixer de suma. Un test en CI lo verifica comparando 1 voz con 4 voces (debe cuadruplicar).

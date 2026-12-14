@@ -147,7 +147,8 @@ final class AudioGraphTests: XCTestCase {
             PitchEngineCatalog.apply(node,
                                      semitones: 7,
                                      config: PitchEngineCatalog.defaults(for: engineType),
-                                     engine: engineType)
+                                     engine: engineType,
+                                     frames: Int(format.sampleRate * 1.2))
 
             let peak = try render(engine: engine, player: player)
             let realAU = (node as? AVAudioUnit)?.auAudioUnit as? RubberBandAU

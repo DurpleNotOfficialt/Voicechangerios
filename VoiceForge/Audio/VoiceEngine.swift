@@ -829,6 +829,14 @@ final class VoiceEngine: ObservableObject {
         return sumMixer
     }
 
+    /// Duración del audio cargado, en frames de la cadena (0 si no se conoce).
+    /// El motor OLA la usa para replicar el original al pie de la letra.
+    private var takeFrames: Int {
+        guard let file = importedFile, file.processingFormat.sampleRate > 0 else { return 0 }
+        let seconds = Double(file.length) / file.processingFormat.sampleRate
+        return max(0, Int((seconds * Self.chainFormat.sampleRate).rounded()))
+    }
+
     private func applyMultiPitch(stage: Stage, layer: EffectLayer) {
         let voices = Array(layer.voices.prefix(Self.maxVoices))
 
@@ -837,7 +845,8 @@ final class VoiceEngine: ObservableObject {
             let node = stage.voiceNodes[index]
             let mixer = stage.voiceMixers[index]
 
-            PitchEngineCatalog.apply(node, semitones: voice.semitones, config: voice.config, engine: voice.engine)
+            PitchEngineCatalog.apply(node, semitones: voice.semitones, config: voice.config,
+                                     engine: voice.engine, frames: takeFrames)
             mixer.volume = Float(max(0, min(1, voice.level)))
             mixer.pan = Float(max(-1, min(1, voice.pan)))
         }

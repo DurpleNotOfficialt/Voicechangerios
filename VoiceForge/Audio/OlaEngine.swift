@@ -74,11 +74,13 @@ final class OlaRing {
         end = limit
     }
 
-    /// Suma `value` en el índice absoluto (acumulador overlap-add).
+    /// Suma `value` en el índice absoluto (acumulador overlap-add). La suma se hace en
+    /// doble precisión, igual que el original en JavaScript.
     @inline(__always)
-    func add(channel: Int, _ index: Int, _ value: Float) {
+    func add(channel: Int, _ index: Int, _ value: Double) {
         guard index >= floorIndex, index < end else { return }
-        buffers[channel][index & mask] += value
+        let slot = index & mask
+        buffers[channel][slot] = Float(Double(buffers[channel][slot]) + value)
     }
 
     /// Muestra en el índice absoluto; fuera de lo retenido vale cero.
@@ -103,6 +105,11 @@ final class OlaRing {
 ///
 /// Parámetros y límites idénticos al original: ventana de 512…4096 muestras (2048 por
 /// defecto) y salto de 64…512 (512 por defecto, nunca mayor que media ventana).
+///
+/// Como la app original procesa el archivo entero, aquí se le pasa su duración: así el
+/// paso del remuestreo es el mismo `(a−1)/(l−1)` con `a = round(l·ratio)`, y el último
+/// segmento se recorta igual. La salida es **muestra por muestra la misma** que la de
+/// Logo Editing Pro, solo retrasada por el cebado del búfer.
 final class OlaPitch {
 
     private let channels: Int
@@ -116,6 +123,9 @@ final class OlaPitch {
     private var frame = 2048
     private var hop = 512
     private var analysisHop: Double = 512
+    private var takeFrames = 0
+    private var outputLimit = Int.max
+    private var maxStart = Int.max
     private var ratio: Double = 1
     private var step: Double = 1
     private var cutoff: Double = 1
@@ -140,6 +150,7 @@ final class OlaPitch {
     private var m = 0
     private var emitted = 0
     private var outIndex = 0
+    private var primed = false
 
     init(sampleRate: Double, channels: Int = 2) {
         let count = max(1, channels)
@@ -163,15 +174,18 @@ final class OlaPitch {
 
     // MARK: - Configuración
 
-    func configure(semitones: Double, window windowSize: Double, hop hopValue: Double, reset: Bool) {
+    func configure(semitones: Double, window windowSize: Double, hop hopValue: Double,
+                   frames: Int, reset: Bool) {
         let newFrame = max(512, min(4096, Int(windowSize.rounded())))
         // Como en el original, el salto nunca pasa de media ventana.
         let newHop = min(max(64, min(512, Int(hopValue.rounded()))), max(64, newFrame / 2))
-        let geometryChanged = newFrame != frameSize || newHop != hopSize
+        let newFrames = max(0, frames)
+        let geometryChanged = newFrame != frameSize || newHop != hopSize || newFrames != takeFrames
 
         self.semitones = semitones
         frameSize = newFrame
         hopSize = newHop
+        takeFrames = newFrames
         updateGeometry()
 
         if reset || geometryChanged { self.reset() }
@@ -185,6 +199,7 @@ final class OlaPitch {
         m = 0
         emitted = 0
         outIndex = 0
+        primed = false
     }
 
     private func updateGeometry() {
@@ -192,7 +207,17 @@ final class OlaPitch {
         hop = max(2, min(frame / 2, hopSize))
         ratio = pow(2.0, semitones / 12.0)
         analysisHop = Double(hop) / ratio
-        step = ratio
+        if takeFrames > 1 {
+            // Igual que el original: `a = round(l·ratio)` y paso `(a−1)/(l−1)`.
+            let stretched = max(1, Int((Double(takeFrames) * ratio).rounded()))
+            outputLimit = stretched
+            step = Double(stretched - 1) / Double(takeFrames - 1)
+            maxStart = max(0, takeFrames - frame)
+        } else {
+            outputLimit = Int.max
+            step = ratio
+            maxStart = Int.max
+        }
         cutoff = step > 1 ? 1.0 / step : 1.0
         halfWidth = max(1, Int((8.0 / cutoff).rounded(.up)))
         dTheta = Double.pi * cutoff
@@ -248,30 +273,32 @@ final class OlaPitch {
     /// espera a tener la ventana completa de cada segmento.
     private func generate() {
         while true {
-            let start = Int(analysis.rounded())
-            if start + frame > input.end { return }
-            if m + frame - emitted > accum.capacity - 8 { return }
-            addSegment(start: start, at: m)
+            let ended = takeFrames > 0 && input.end >= takeFrames
+            let raw = Int(analysis.rounded())
+            let start = takeFrames > 0 ? min(raw, maxStart) : raw
+            if !ended && start + frame > input.end { return }
+            if m >= outputLimit { return }
+            if !ended && m + frame - emitted > accum.capacity - 8 { return }
+            // El original trunca el último segmento en `a` (longitud estirada).
+            let count = outputLimit == Int.max ? frame : min(frame, outputLimit - m)
+            addSegment(start: start, at: m, frames: count)
             analysis += analysisHop
             m += hop
         }
     }
 
-    private func addSegment(start: Int, at outStart: Int) {
-        accum.extend(until: outStart + frame)
+    private func addSegment(start: Int, at outStart: Int, frames count: Int) {
+        guard count > 0 else { return }
+        accum.extend(until: outStart + count)
         let weightChannel = channels
 
-        for channel in 0..<channels {
-            for index in 0..<frame {
-                let gain = window[index]
-                if gain == 0 { continue }
-                let value = input.sample(channel, start + index) * gain
+        for index in 0..<count {
+            let gain = Double(window[index])
+            if gain == 0 { continue }
+            for channel in 0..<channels {
+                let value = Double(input.sample(channel, start + index)) * gain
                 accum.add(channel: channel, outStart + index, value)
             }
-        }
-        for index in 0..<frame {
-            let gain = window[index]
-            if gain == 0 { continue }
             accum.add(channel: weightChannel, outStart + index, gain)
         }
     }
@@ -302,6 +329,21 @@ final class OlaPitch {
     private func render(outLeft: UnsafeMutablePointer<Float>,
                         outRight: UnsafeMutablePointer<Float>,
                         frames: Int) {
+        // Cebado: no se emite hasta tener un bloque completo de señal estirada más un
+        // salto de holgura, para no sembrar ceros a mitad del flujo.
+        if !primed {
+            let ended = takeFrames > 0 && input.end >= takeFrames
+            let target = halfWidth + Int((Double(frames) * step).rounded(.up)) + hop
+            if !ended && stretched.end < target {
+                for index in 0..<frames {
+                    outLeft[index] = 0
+                    outRight[index] = 0
+                }
+                return
+            }
+            primed = true
+        }
+
         var produced = 0
         while produced < frames {
             let position = Double(outIndex) * step
@@ -326,7 +368,9 @@ final class OlaPitch {
     private func trim() {
         stretched.trim(to: Int(Double(outIndex) * step) - halfWidth - 2)
         accum.trim(to: emitted)
-        input.trim(to: Int(analysis.rounded()) - 4)
+        let raw = Int(analysis.rounded())
+        let nextStart = takeFrames > 0 ? min(raw, maxStart) : raw
+        input.trim(to: nextStart - 4)
     }
 
     /// Lectura sinc con ventana Hann y rotación por suma de ángulos, idéntica a la de
@@ -376,6 +420,7 @@ final class OlaAU: AUAudioUnit {
         var semitones: Double = 0
         var frameSize: Double = 2048
         var hopSize: Double = 512
+        var frames: Int = 0
         var reset = false
     }
 
@@ -413,11 +458,12 @@ final class OlaAU: AUAudioUnit {
     override var canProcessInPlace: Bool { true }
 
     /// Cambios pedidos desde la interfaz (se aplican al inicio del bloque).
-    func configure(semitones: Double, frameSize: Double, hopSize: Double) {
+    func configure(semitones: Double, frameSize: Double, hopSize: Double, frames: Int) {
         pending.withLock { state in
             state.semitones = semitones
             state.frameSize = frameSize
             state.hopSize = hopSize
+            state.frames = frames
         }
     }
 
@@ -468,6 +514,7 @@ final class OlaAU: AUAudioUnit {
         pitch.configure(semitones: values.semitones,
                         window: values.frameSize,
                         hop: values.hopSize,
+                        frames: values.frames,
                         reset: values.reset)
 
         let left = leftData.assumingMemoryBound(to: Float.self)
@@ -513,9 +560,10 @@ enum OlaFactory {
         return fallback
     }
 
-    static func configure(_ node: AVAudioNode, semitones: Double, frameSize: Double, hopSize: Double) {
+    static func configure(_ node: AVAudioNode, semitones: Double, frameSize: Double,
+                          hopSize: Double, frames: Int) {
         guard let unit = node as? AVAudioUnit,
               let au = unit.auAudioUnit as? OlaAU else { return }
-        au.configure(semitones: semitones, frameSize: frameSize, hopSize: hopSize)
+        au.configure(semitones: semitones, frameSize: frameSize, hopSize: hopSize, frames: frames)
     }
 }
