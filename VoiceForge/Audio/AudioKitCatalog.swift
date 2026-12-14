@@ -66,6 +66,14 @@ enum AudioKitCatalog {
         let parameters: [EffectParameterSpec]
         let summarize: ([String: Double]) -> String
         let make: () -> AVAudioNode
+        /// Ganancia de salida para efectos que pueden autooscilacionar.
+        var outputTrim: Float = 1
+    }
+
+    /// Ganancia de seguridad para las capas muy resonantes.
+    static func outputTrim(for type: EffectType) -> Float? {
+        guard let trim = entries[type]?.outputTrim, trim < 0.999 else { return nil }
+        return trim
     }
 
     /// `true` si el tipo lo implementa AudioKit / Soundpipe.
@@ -259,7 +267,8 @@ enum AudioKitCatalog {
             summarize: { values in
                 "centro \(akHz(values["centerFrequency"] ?? 800))"
             },
-            make: { FormantFilter(Mixer()).avAudioNode }
+            make: { FormantFilter(Mixer()).avAudioNode },
+            outputTrim: 0.3
         ),
 
         .moog: Entry(
@@ -342,12 +351,13 @@ enum AudioKitCatalog {
             unitName: "AudioKit · StringResonator",
             parameters: [
                 akSpec("fundamentalFrequency", "Frecuencia base", 40...2000, 220, akHz),
-                akSpec("feedback", "Resonancia", 0...1, 0.9, akPct)
+                akSpec("feedback", "Resonancia", 0...1, 0.75, akPct)
             ],
             summarize: { values in
                 "base \(akHz(values["fundamentalFrequency"] ?? 220))"
             },
-            make: { StringResonator(Mixer()).avAudioNode }
+            make: { StringResonator(Mixer()).avAudioNode },
+            outputTrim: 0.3
         ),
 
         .variableDelay: Entry(
@@ -441,12 +451,13 @@ enum AudioKitCatalog {
             unitName: "AudioKit · ModalResonanceFilter",
             parameters: [
                 akSpec("frequency", "Frecuencia", 60...5000, 500, akHz),
-                akSpec("qualityFactor", "Q", 0...100, 50, akPlain)
+                akSpec("qualityFactor", "Q", 0...100, 12, akPlain)
             ],
             summarize: { values in
-                "\(akHz(values["frequency"] ?? 500)) · Q \(akPlain(values["qualityFactor"] ?? 50))"
+                "\(akHz(values["frequency"] ?? 500)) · Q \(akPlain(values["qualityFactor"] ?? 12))"
             },
-            make: { ModalResonanceFilter(Mixer()).avAudioNode }
+            make: { ModalResonanceFilter(Mixer()).avAudioNode },
+            outputTrim: 0.15
         ),
 
         .costelloReverb: Entry(

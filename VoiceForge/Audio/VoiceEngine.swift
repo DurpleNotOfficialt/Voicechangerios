@@ -697,8 +697,20 @@ final class VoiceEngine: ObservableObject {
                 engine.attach(akNode)
                 stage.nodes = [akNode]
                 stage.audioKitNode = akNode
-                stage.exit = akNode
                 engine.connect(upstream, to: akNode, format: format)
+
+                // Algunos filtros resonantes pueden dispararse: llevan un trim de salida.
+                if let trim = AudioKitCatalog.outputTrim(for: layer.type) {
+                    let trimMixer = AVAudioMixerNode()
+                    engine.attach(trimMixer)
+                    trimMixer.outputVolume = trim
+                    stage.nodes.append(trimMixer)
+                    engine.connect(akNode, to: trimMixer, format: format)
+                    stage.exit = trimMixer
+                    return trimMixer
+                }
+
+                stage.exit = akNode
                 return akNode
             }
             // Nunca cortamos el audio: si la unidad no se puede crear, paso transparente.

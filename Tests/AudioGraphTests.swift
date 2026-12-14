@@ -126,6 +126,7 @@ final class AudioGraphTests: XCTestCase {
     func testEveryLayerTypeRendersAudio() throws {
         var silent: [String] = []
         var broken: [String] = []
+        var tooLoud: [String] = []
 
         for type in EffectType.availableCases {
             let layer = EffectLayer(type: type)
@@ -154,8 +155,10 @@ final class AudioGraphTests: XCTestCase {
                 engine.connect(node, to: engine.mainMixerNode, format: format)
 
                 let peak = try render(engine: engine, player: player)
-                print("RESULT layer=\(type.rawValue) peak=\(String(format: "%.4f", peak))")
+                let effective = peak * (AudioKitCatalog.outputTrim(for: type) ?? 1)
+                print("RESULT layer=\(type.rawValue) peak=\(String(format: "%.4f", effective))")
                 if peak < 0.001 { silent.append(type.rawValue) }
+                if effective > 2.0 { tooLoud.append("\(type.rawValue)=\(String(format: "%.1f", effective))") }
             } catch {
                 broken.append(type.rawValue)
                 print("RESULT layer=\(type.rawValue) peak=0.0000 error=\(error.localizedDescription)")
@@ -164,6 +167,7 @@ final class AudioGraphTests: XCTestCase {
 
         XCTAssertTrue(broken.isEmpty, "Capas rotas: \(broken.joined(separator: ", "))")
         XCTAssertTrue(silent.isEmpty, "Capas en silencio: \(silent.joined(separator: ", "))")
+        XCTAssertTrue(tooLoud.isEmpty, "Capas que se disparan: \(tooLoud.joined(separator: ", "))")
     }
 
     /// Los parámetros de AudioKit deben existir y aceptar escritura.
