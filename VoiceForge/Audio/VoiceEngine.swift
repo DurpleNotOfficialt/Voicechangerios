@@ -532,6 +532,52 @@ final class VoiceEngine: ObservableObject {
         note("Cadena reconstruida a mano.")
     }
 
+    // MARK: - Tono de prueba
+
+    /// Reproduce un barrido de prueba por la cadena, sin micrófono.
+    /// Sirve para saber si el problema está en el micrófono o en los efectos.
+    func playTestTone() {
+        do {
+            try activateSession()
+            ensureChainBuilt()
+            try startEngine()
+
+            let buffer = Self.makeTestTone(format: Self.chainFormat, seconds: 3.0)
+            stopImportedPlayback()
+            engine.disconnectNodeOutput(playerNode)
+            engine.connect(playerNode, to: sourceMixer, format: buffer.format)
+            playerNode.stop()
+            playerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            playerNode.play()
+            wantsAudio = true
+            note("Tono de prueba reproducido por la cadena.")
+        } catch {
+            report("No se pudo reproducir el tono", error.localizedDescription)
+        }
+    }
+
+    static func makeTestTone(format: AVAudioFormat, seconds: Double) -> AVAudioPCMBuffer {
+        let sampleRate = format.sampleRate
+        let count = AVAudioFrameCount(seconds * sampleRate)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) ?? AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
+        buffer.frameLength = count
+
+        var phase = 0.0
+        for frame in 0..<Int(count) {
+            let time = Double(frame) / sampleRate
+            let progress = time / seconds
+            let frequency = 140.0 + (900.0 * progress)
+            phase += 2.0 * Double.pi * frequency / sampleRate
+            let tremolo = 0.75 + 0.25 * sin(2.0 * Double.pi * 3.0 * time)
+            let sample = Float(sin(phase) * 0.35 * tremolo)
+
+            for channel in 0..<Int(format.channelCount) {
+                buffer.floatChannelData?[channel][frame] = sample
+            }
+        }
+        return buffer
+    }
+
     // MARK: - Diagnóstico
 
     func diagnosticsReport() -> String {

@@ -96,6 +96,16 @@ struct DiagnosticsView: View {
                 }
 
                 Button {
+                    engine.playTestTone()
+                    refreshToken += 1
+                } label: {
+                    Label("Reproducir tono de prueba", systemImage: "waveform.path")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     UIPasteboard.general.string = engine.diagnosticsReport()
                     copied = true
                 } label: {
