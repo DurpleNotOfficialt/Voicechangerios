@@ -547,7 +547,11 @@ final class VoiceEngine: ObservableObject {
         stage.nodes.append(contentsOf: [sumMixer, dryMixer])
 
         engine.connect(upstream, to: dryMixer, format: format)
-        engine.connect(dryMixer, to: sumMixer, format: format)
+
+        // Cada rama entra en un bus distinto del mixer de suma.
+        var bus: AVAudioNodeBus = 0
+        engine.connect(dryMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
+        bus += 1
 
         for voice in layer.voices.prefix(Self.maxVoices) {
             let pitch = AVAudioUnitTimePitch()
@@ -560,7 +564,8 @@ final class VoiceEngine: ObservableObject {
 
             engine.connect(upstream, to: pitch, format: format)
             engine.connect(pitch, to: voiceMixer, format: format)
-            engine.connect(voiceMixer, to: sumMixer, format: format)
+            engine.connect(voiceMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
+            bus += 1
         }
 
         return sumMixer
