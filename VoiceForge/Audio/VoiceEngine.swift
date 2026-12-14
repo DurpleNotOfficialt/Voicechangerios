@@ -351,8 +351,9 @@ final class VoiceEngine: ObservableObject {
             stopImportedPlayback()
             engine.disconnectNodeOutput(playerNode)
             engine.connect(playerNode, to: sourceMixer, format: file.processingFormat)
-            applyParameters()
 
+            // El archivo se registra ANTES de configurar la cadena: los motores que
+            // replican un procesado de archivo completo (OLA) necesitan su duración.
             importedFile = file
             importedURL = url
             importedFileName = url.lastPathComponent
@@ -360,6 +361,7 @@ final class VoiceEngine: ObservableObject {
 
             try activateSession()
             ensureChainBuilt()
+            applyParameters()
             try startEngine()
         } catch {
             report("No se pudo preparar el archivo", error.localizedDescription)
