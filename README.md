@@ -93,6 +93,21 @@ Cada voz es un `AVAudioUnitTimePitch` independiente en paralelo: se suman con su
 
 ---
 
+## 🧪 Tests automáticos del grafo
+
+CI ejecuta `Tests/AudioGraphTests.swift` en el simulador con **renderizado offline**:
+
+- el grafo base produce audio;
+- el **fan-out del MultiPitch** (una señal a 4 ramas + seca sumadas en buses distintos) produce audio;
+- **cada una de las 31 capas** entrega señal y no se dispara por encima de 2× la entrada;
+- los **parámetros de AudioKit** existen y aceptan escritura (`AUParameterTree`).
+
+Los resultados salen como anotaciones del run (`RESULT layer=… peak=…`), así que un efecto roto o mudo se ve antes de instalar el IPA.
+
+## 🩺 Diagnóstico en la app
+
+Botón ⓘ arriba a la derecha: estado del motor y de la `AVAudioSession`, nodos y formatos de cada etapa, prueba de AudioKit, **tono de prueba** por la cadena (sin micrófono), reinicio de la cadena y un interruptor para desactivar los efectos de AudioKit. Todo se puede copiar o compartir.
+
 ## 🏗️ Arquitectura de audio
 
 ```
