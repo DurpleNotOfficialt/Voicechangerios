@@ -233,7 +233,7 @@ struct LayerEditorView: View {
             tint: tint
         )
 
-        Text("Cada voz afina tu voz en paralelo y suena a la vez. +12 y −12 son octavas; +9 y +4 armonizan. Baja el nivel de las voces para que la señal seca mande. Ejemplo: 12 −12 9 4.")
+        Text("Cada voz afina tu voz en paralelo y suena a la vez, con su propio motor de pitch. +12 y −12 son octavas; +9 y +4 armonizan. Ejemplo: 12 −12 9 4.")
             .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.36))
             .fixedSize(horizontal: false, vertical: true)
@@ -245,10 +245,11 @@ struct LayerEditorView: View {
                 Text(semitonesLabel(voice.wrappedValue.semitones))
                     .font(.system(size: 13, weight: .heavy, design: .monospaced))
                     .foregroundStyle(tint)
-                Text(voiceName(voice.wrappedValue.semitones))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.4))
+
+                engineMenu(voice: voice, tint: tint)
+
                 Spacer()
+
                 Button(action: onRemove) {
                     Image(systemName: "minus.circle.fill")
                         .font(.system(size: 16))
@@ -280,6 +281,8 @@ struct LayerEditorView: View {
                 range: -1...1,
                 tint: tint
             )
+
+            engineConfig(voice: voice, tint: tint)
         }
         .padding(12)
         .background(
@@ -290,6 +293,62 @@ struct LayerEditorView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Color.white.opacity(0.06), lineWidth: 1)
         )
+    }
+
+    /// Selector de motor de pitch para esta voz.
+    private func engineMenu(voice: Binding<PitchVoice>, tint: Color) -> some View {
+        Menu {
+            ForEach(PitchEngine.allCases) { engine in
+                Button {
+                    voice.wrappedValue.engine = engine
+                    voice.wrappedValue.config = PitchEngineCatalog.defaults(for: engine)
+                } label: {
+                    if voice.wrappedValue.engine == engine {
+                        Label(PitchEngineCatalog.spec(for: engine).title, systemImage: "checkmark")
+                    } else {
+                        Text(PitchEngineCatalog.spec(for: engine).title)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(PitchEngineCatalog.spec(for: voice.wrappedValue.engine).shortTitle)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(tint.opacity(0.15)))
+        }
+        .menuStyle(.button)
+    }
+
+    /// Configuración propia del motor elegido.
+    @ViewBuilder
+    private func engineConfig(voice: Binding<PitchVoice>, tint: Color) -> some View {
+        let spec = PitchEngineCatalog.spec(for: voice.wrappedValue.engine)
+
+        Divider().overlay(Color.white.opacity(0.06))
+
+        ForEach(spec.parameters) { parameter in
+            ParamSlider(
+                title: parameter.label,
+                valueText: parameter.format(voice.wrappedValue.config[parameter.id] ?? parameter.defaultValue),
+                value: Binding(
+                    get: { voice.wrappedValue.config[parameter.id] ?? parameter.defaultValue },
+                    set: { voice.wrappedValue.config[parameter.id] = $0 }
+                ),
+                range: parameter.range,
+                tint: tint
+            )
+        }
+
+        Text(spec.detail)
+            .font(.system(size: 10.5))
+            .foregroundStyle(.white.opacity(0.32))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func addVoice(to layer: Binding<EffectLayer>) {

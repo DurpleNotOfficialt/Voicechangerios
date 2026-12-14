@@ -91,7 +91,7 @@ final class VoiceEngine: ObservableObject {
         var nodes: [AVAudioNode] = []
         var unit: AVAudioUnit?
         var audioKitNode: AVAudioNode?
-        var pitchUnits: [AVAudioUnitTimePitch] = []
+        var voiceNodes: [AVAudioNode] = []
         var voiceMixers: [AVAudioMixerNode] = []
         var sumMixer: AVAudioMixerNode?
         var dryMixer: AVAudioMixerNode?
@@ -792,26 +792,37 @@ final class VoiceEngine: ObservableObject {
         stage.dryMixer = dryMixer
         stage.nodes.append(contentsOf: [sumMixer, dryMixer])
 
-        engine.connect(upstream, to: dryMixer, format: format)
+        let voices = Array(layer.voices.prefix(Self.maxVoices))
 
-        // Cada rama entra en un bus distinto del mixer de suma.
+        // Nodos de cada voz (cada una con SU motor de pitch).
+        var destinations: [AVAudioConnectionPoint] = [AVAudioConnectionPoint(node: dryMixer, bus: 0)]
+        var buses: [AVAudioNode] = []
+
+        for voice in voices {
+            let node = PitchEngineCatalog.makeNode(for: voice.engine)
+            let voiceMixer = AVAudioMixerNode()
+            engine.attach(node)
+            engine.attach(voiceMixer)
+            stage.nodes.append(contentsOf: [node, voiceMixer])
+            stage.voiceNodes.append(node)
+            stage.voiceMixers.append(voiceMixer)
+            destinations.append(AVAudioConnectionPoint(node: node, bus: 0))
+            buses.append(voiceMixer)
+        }
+
+        // Fan-out correcto: UNA salida hacia VARIAS entradas a la vez.
+        engine.connect(upstream, to: destinations, fromBus: 0, format: format)
+
+        // Suma de todas las ramas en buses distintos.
         var bus: AVAudioNodeBus = 0
         engine.connect(dryMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
         bus += 1
-
-        for voice in layer.voices.prefix(Self.maxVoices) {
-            let pitch = AVAudioUnitTimePitch()
-            let voiceMixer = AVAudioMixerNode()
-            engine.attach(pitch)
-            engine.attach(voiceMixer)
-            stage.nodes.append(contentsOf: [pitch, voiceMixer])
-            stage.pitchUnits.append(pitch)
-            stage.voiceMixers.append(voiceMixer)
-
-            engine.connect(upstream, to: pitch, format: format)
-            engine.connect(pitch, to: voiceMixer, format: format)
+        for voiceMixer in buses {
             engine.connect(voiceMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
             bus += 1
+        }
+        for (index, node) in stage.voiceNodes.enumerated() where index < stage.voiceMixers.count {
+            engine.connect(node, to: stage.voiceMixers[index], format: format)
         }
 
         stage.exit = sumMixer
@@ -822,13 +833,11 @@ final class VoiceEngine: ObservableObject {
         let voices = Array(layer.voices.prefix(Self.maxVoices))
 
         for (index, voice) in voices.enumerated() {
-            guard index < stage.pitchUnits.count, index < stage.voiceMixers.count else { break }
-            let pitch = stage.pitchUnits[index]
+            guard index < stage.voiceNodes.count, index < stage.voiceMixers.count else { break }
+            let node = stage.voiceNodes[index]
             let mixer = stage.voiceMixers[index]
 
-            pitch.pitch = Float(max(-2400, min(2400, voice.semitones * 100)))
-            pitch.overlap = 8
-            pitch.rate = 1
+            PitchEngineCatalog.apply(node, semitones: voice.semitones, config: voice.config, engine: voice.engine)
             mixer.volume = Float(max(0, min(1, voice.level)))
             mixer.pan = Float(max(-1, min(1, voice.pan)))
         }
@@ -1093,7 +1102,8 @@ final class VoiceEngine: ObservableObject {
     private static func signature(_ layers: [EffectLayer]) -> String {
         layers.map { layer -> String in
             if layer.type == .pitch {
-                return "\(layer.id.uuidString):\(layer.type.rawValue):\(layer.voices.count)"
+                let engines = layer.voices.map { $0.engine.rawValue }.joined(separator: ",")
+                return "\(layer.id.uuidString):\(layer.type.rawValue):\(layer.voices.count):\(engines)"
             }
             return "\(layer.id.uuidString):\(layer.type.rawValue)"
         }.joined(separator: "|")

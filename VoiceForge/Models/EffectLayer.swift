@@ -1,17 +1,44 @@
 import Foundation
 
-/// Una voz del MultiPitch: su propia afinación, nivel y paneo.
+/// Una voz del MultiPitch: su propia afinación, nivel, paneo,
+/// y su propio motor de pitch con su configuración.
 struct PitchVoice: Identifiable, Codable, Hashable {
     var id: UUID
     var semitones: Double
     var level: Double
     var pan: Double
+    var engine: PitchEngine
+    var config: [String: Double]
 
-    init(id: UUID = UUID(), semitones: Double = 0, level: Double = 0.6, pan: Double = 0) {
+    init(id: UUID = UUID(),
+         semitones: Double = 0,
+         level: Double = 0.6,
+         pan: Double = 0,
+         engine: PitchEngine = .timePitch,
+         config: [String: Double]? = nil) {
         self.id = id
         self.semitones = semitones
         self.level = level
         self.pan = pan
+        self.engine = engine
+        self.config = config ?? PitchEngineCatalog.defaults(for: engine)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, semitones, level, pan, engine, config
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        semitones = try container.decodeIfPresent(Double.self, forKey: .semitones) ?? 0
+        level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.6
+        pan = try container.decodeIfPresent(Double.self, forKey: .pan) ?? 0
+        engine = (try? container.decodeIfPresent(PitchEngine.self, forKey: .engine)).flatMap { $0 } ?? .timePitch
+        let stored = try container.decodeIfPresent([String: Double].self, forKey: .config) ?? [:]
+        var merged = PitchEngineCatalog.defaults(for: engine)
+        merged.merge(stored) { _, new in new }
+        config = merged
     }
 }
 

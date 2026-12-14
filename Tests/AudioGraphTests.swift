@@ -83,42 +83,78 @@ final class AudioGraphTests: XCTestCase {
         XCTAssertGreaterThan(peak, 0.001, "El grafo base no produce audio")
     }
 
-    /// El MultiPitch depende de que un mismo nodo pueda alimentar varias ramas
-    /// y de que un mixer sume varios buses: esto lo verifica de verdad.
-    func testMultipitchFanOutRendersAudio() throws {
+    /// El MultiPitch necesita que UNA salida alimente VARIAS ramas (fan-out por
+    /// AVAudioConnectionPoint) y que las voces se sumen. Si solo se oye una voz,
+    /// el pico de 4 voces será igual al de 1: este test lo detecta.
+    func testMultipitchVoicesSum() throws {
+        let one = try renderMultipitch(voiceCount: 1)
+        let four = try renderMultipitch(voiceCount: 4)
+        print("RESULT multipitch voices=1 peak=\(String(format: "%.4f", one))")
+        print("RESULT multipitch voices=4 peak=\(String(format: "%.4f", four))")
+        XCTAssertGreaterThan(one, 0.001, "Una sola voz ya no suena")
+        XCTAssertGreaterThan(four, one * 2.5, "El fan-out no suma las voces (1 voz=\(one), 4 voces=\(four))")
+    }
+
+    private func renderMultipitch(voiceCount: Int) throws -> Float {
         let (engine, player) = makeEngine()
         let sourceMixer = AVAudioMixerNode()
         let sumMixer = AVAudioMixerNode()
-        let dryMixer = AVAudioMixerNode()
         engine.attach(sourceMixer)
         engine.attach(sumMixer)
-        engine.attach(dryMixer)
-
         engine.connect(player, to: sourceMixer, format: format)
-        engine.connect(sourceMixer, to: dryMixer, format: format)
 
-        var bus: AVAudioNodeBus = 0
-        engine.connect(dryMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
-        bus += 1
+        var destinations: [AVAudioConnectionPoint] = []
+        var mixers: [AVAudioMixerNode] = []
+        var pitches: [AVAudioUnitTimePitch] = []
 
-        for semitones in [12.0, -12.0, 9.0, 4.0] {
+        for _ in 0..<voiceCount {
             let pitch = AVAudioUnitTimePitch()
-            let voiceMixer = AVAudioMixerNode()
+            pitch.pitch = 1200
+            let mixer = AVAudioMixerNode()
+            mixer.volume = 1
             engine.attach(pitch)
-            engine.attach(voiceMixer)
-            pitch.pitch = Float(semitones * 100)
-            engine.connect(sourceMixer, to: pitch, format: format)
-            engine.connect(pitch, to: voiceMixer, format: format)
-            engine.connect(voiceMixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
-            voiceMixer.volume = 0.6
-            bus += 1
+            engine.attach(mixer)
+            destinations.append(AVAudioConnectionPoint(node: pitch, bus: 0))
+            pitches.append(pitch)
+            mixers.append(mixer)
         }
 
+        engine.connect(sourceMixer, to: destinations, fromBus: 0, format: format)
+
+        var bus: AVAudioNodeBus = 0
+        for (index, mixer) in mixers.enumerated() {
+            engine.connect(pitches[index], to: mixer, format: format)
+            engine.connect(mixer, to: sumMixer, fromBus: 0, toBus: bus, format: format)
+            bus += 1
+        }
+        sumMixer.outputVolume = 1
         engine.connect(sumMixer, to: engine.mainMixerNode, format: format)
 
-        let peak = try render(engine: engine, player: player)
-        print("RESULT multipitch peak=\(String(format: "%.4f", peak))")
-        XCTAssertGreaterThan(peak, 0.001, "El MultiPitch no entrega audio (fan-out o buses mal)")
+        return try render(engine: engine, player: player)
+    }
+
+    /// Cada motor de pitch debe entregar audio por sí mismo.
+    func testPitchEnginesRenderAudio() throws {
+        var broken: [String] = []
+
+        for engineType in PitchEngine.allCases {
+            let (engine, player) = makeEngine()
+            let node = PitchEngineCatalog.makeNode(for: engineType)
+            engine.attach(node)
+            engine.connect(player, to: node, format: format)
+            engine.connect(node, to: engine.mainMixerNode, format: format)
+
+            PitchEngineCatalog.apply(node,
+                                     semitones: 7,
+                                     config: PitchEngineCatalog.defaults(for: engineType),
+                                     engine: engineType)
+
+            let peak = try render(engine: engine, player: player)
+            print("RESULT engine=\(engineType.rawValue) peak=\(String(format: "%.4f", peak))")
+            if peak < 0.001 { broken.append(engineType.rawValue) }
+        }
+
+        XCTAssertTrue(broken.isEmpty, "Motores de pitch mudos: \(broken.joined(separator: ", "))")
     }
 
     // MARK: - Todas las capas
