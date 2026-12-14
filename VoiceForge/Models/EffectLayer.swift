@@ -162,6 +162,8 @@ struct EffectLayer: Identifiable, Codable, Hashable {
             limiterPreGain = 0
             limiterAttack = 0.012
             limiterDecay = 0.024
+        default:
+            break
         }
     }
 

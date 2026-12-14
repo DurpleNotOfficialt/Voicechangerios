@@ -102,8 +102,12 @@ enum AudioKitCatalog {
     /// Aplica los valores guardados a los parámetros del Audio Unit.
     static func apply(_ node: AVAudioNode, values: [String: Double]) {
         guard let tree = node.auAudioUnit.parameterTree else { return }
+        var lookup: [String: AUParameter] = [:]
+        for parameter in tree.allParameters {
+            lookup[parameter.identifier] = parameter
+        }
         for (key, value) in values {
-            guard let parameter = tree.parameter(withIdentifier: key) else { continue }
+            guard let parameter = lookup[key] else { continue }
             let clamped = min(max(value, Double(parameter.minValue)), Double(parameter.maxValue))
             if abs(Double(parameter.value) - clamped) > 0.0001 {
                 parameter.value = AUValue(clamped)
