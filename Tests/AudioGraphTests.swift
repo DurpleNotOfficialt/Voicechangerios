@@ -155,6 +155,10 @@ final class AudioGraphTests: XCTestCase {
             if engineType == .rubberBand, realAU == nil {
                 print("RESULT engine=rubberBand fallback=1")
             }
+            if engineType == .ola {
+                let realOla = (node as? AVAudioUnit)?.auAudioUnit as? OlaAU
+                print("RESULT engine=ola au=\(realOla != nil)")
+            }
             if peak < 0.001 { broken.append(engineType.rawValue) }
         }
 

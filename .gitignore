@@ -17,3 +17,6 @@ VoiceForge.xcodeproj/
 # Swift Package Manager
 .build/
 .swiftpm/
+
+# Descargas temporales (Google Drive)
+google_drive/

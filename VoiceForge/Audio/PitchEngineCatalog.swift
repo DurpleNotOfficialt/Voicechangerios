@@ -139,24 +139,22 @@ enum PitchEngineCatalog {
             }
         ),
 
-        // OLA: misma familia, pero con salto mínimo (hop) de 64 muestras y ventana de 512.
+        // OLA: réplica del motor de Logo Editing Pro (@audio/shift-ola), en AU propio.
         .ola: PitchEngineSpec(
-            title: "OLA (hop 64)",
+            title: "OLA (Logo Editing Pro)",
             shortTitle: "OLA",
-            detail: "Overlap-add con ventana corta: salto mínimo de 64 muestras y ventana de 512. Suena más «metálico» y con más artefactos, útil para voces robóticas.",
-            unitName: "Soundpipe · OLA",
+            detail: "Estiramiento overlap-add sin búsqueda de similitud y remuestreo sinc de 8 lóbulos, igual que el motor OLA de Logo Editing Pro. Ventana grande = más estable; salto pequeño = más cruces y sonido más «metálico».",
+            unitName: "OLA · AU (Logo Editing Pro)",
             parameters: [
-                akSpec("windowSize", "Ventana", 64...2048, 512, akInt),
-                akSpec("crossfade", "Salto (hop)", 16...512, 64, akInt)
+                akSpec("frameSize", "Tamaño de ventana", 512...4096, 2048, akInt),
+                akSpec("hopSize", "Salto", 64...512, 512, akInt)
             ],
-            make: { PitchShifter(Mixer()).avAudioNode },
+            make: { OlaFactory.makeNode() },
             apply: { node, semitones, config in
-                AudioKitCatalog.apply(node, values: [
-                    "shift": semitones,
-                    "windowSize": config["windowSize"] ?? 512,
-                    "crossfade": config["crossfade"] ?? 64,
-                    "dryWetMix": 1
-                ])
+                OlaFactory.configure(node,
+                                     semitones: semitones,
+                                     frameSize: config["frameSize"] ?? 2048,
+                                     hopSize: config["hopSize"] ?? 512)
             }
         )
     ]
