@@ -784,7 +784,7 @@ final class VoiceEngine: ObservableObject {
         stage.sumMixer?.outputVolume = Float(max(0.05, min(1, gain)))
     }
 
-    private static func makeUnit(for layer: EffectLayer) -> AVAudioUnit {
+    static func makeUnit(for layer: EffectLayer) -> AVAudioUnit {
         switch layer.type {
         case .pitch:
             let unit = AVAudioUnitTimePitch()

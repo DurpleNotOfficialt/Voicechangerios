@@ -58,6 +58,39 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="" \
             build 2>&1 | tee build.log | tail -n 60
 
+      - name: Run audio graph tests (simulator)
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project VoiceForge.xcodeproj \
+            -scheme VoiceForge \
+            -destination 'platform=iOS Simulator,OS=latest,name=iPhone 16' \
+            -derivedDataPath build-tests \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee tests.log | tail -n 120
+
+      - name: Surface test results as annotations
+        if: always()
+        run: |
+          if [ ! -f tests.log ]; then
+            echo "::warning::No se generó el log de tests"
+            exit 0
+          fi
+          echo "=== Resultados por capa ==="
+          grep -E '^RESULT ' tests.log | sort -u | while read -r line; do
+            if echo "$line" | grep -qE 'peak=0\.0000|error='; then
+              echo "::error::$line"
+            else
+              echo "::warning::$line"
+            fi
+          done
+          if grep -qE 'TEST FAILED|\*\* TEST' tests.log; then
+            grep -E 'error:|XCTAssert' tests.log | head -n 40 | while read -r line; do
+              echo "::error::$line"
+            done
+          fi
+
       - name: Verify app bundle
         run: |
           APP="build/Build/Products/Release-iphoneos/VoiceForge.app"
