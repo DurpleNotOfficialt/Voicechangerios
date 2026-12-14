@@ -10,10 +10,11 @@ final class ChannelRing {
     private var read = 0
 
     init(channels: Int, capacity: Int) {
-        self.capacity = max(capacity, 1024)
+        let size = max(capacity, 1024)
+        self.capacity = size
         self.buffers = (0..<channels).map { _ in
-            let pointer = UnsafeMutablePointer<Float>.allocate(capacity: self.capacity)
-            pointer.initialize(repeating: 0, count: self.capacity)
+            let pointer = UnsafeMutablePointer<Float>.allocate(capacity: size)
+            pointer.initialize(repeating: 0, count: size)
             return pointer
         }
     }
@@ -34,7 +35,7 @@ final class ChannelRing {
 
     func write(channel: Int, from source: UnsafePointer<Float>, frames: Int, startOffset: Int) {
         guard channel < buffers.count else { return }
-        var w = (read + startOffset) % capacity
+        var w = (self.read + startOffset) % capacity
         for index in 0..<frames {
             buffers[channel][w] = source[index]
             w += 1
@@ -48,13 +49,13 @@ final class ChannelRing {
 
     /// Copia al destino y rellena con ceros lo que falte.
     @discardableResult
-    func read(channel: Int, into destination: UnsafeMutablePointer<Float>, frames: Int) -> Int {
+    func pull(channel: Int, into destination: UnsafeMutablePointer<Float>, frames: Int) -> Int {
         guard channel < buffers.count else {
             for index in 0..<frames { destination[index] = 0 }
             return 0
         }
-        let available = min(frames, count)
-        var r = read
+        let available = min(frames, self.count)
+        var r = self.read
         for index in 0..<available {
             destination[index] = buffers[channel][r]
             r += 1
@@ -65,8 +66,8 @@ final class ChannelRing {
     }
 
     func advance(_ frames: Int) {
-        let taken = min(frames, count)
-        read = (read + taken) % capacity
+        let taken = min(frames, self.count)
+        self.read = (self.read + taken) % capacity
         count -= taken
     }
 }
@@ -253,7 +254,7 @@ final class RubberBandAU: AUAudioUnit {
         }
 
         for channel in 0..<channels {
-            ring.read(channel: channel, into: channelPointers[channel], frames: frames)
+            ring.pull(channel: channel, into: channelPointers[channel], frames: frames)
         }
         ring.advance(frames)
     }

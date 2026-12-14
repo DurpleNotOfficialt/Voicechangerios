@@ -150,7 +150,11 @@ final class AudioGraphTests: XCTestCase {
                                      engine: engineType)
 
             let peak = try render(engine: engine, player: player)
-            print("RESULT engine=\(engineType.rawValue) peak=\(String(format: "%.4f", peak))")
+            let realAU = (node as? AVAudioUnit)?.auAudioUnit as? RubberBandAU
+            print("RESULT engine=\(engineType.rawValue) peak=\(String(format: "%.4f", peak)) au=\(realAU != nil)")
+            if engineType == .rubberBand {
+                XCTAssertNotNil(realAU, "Rubber Band cayó al nodo de reserva (no se registró el AU)")
+            }
             if peak < 0.001 { broken.append(engineType.rawValue) }
         }
 
