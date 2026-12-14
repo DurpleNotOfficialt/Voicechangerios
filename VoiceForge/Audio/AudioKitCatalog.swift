@@ -96,7 +96,10 @@ enum AudioKitCatalog {
 
     /// Crea el nodo de AudioKit para una capa. Devuelve `nil` si el tipo es nativo.
     static func makeNode(for type: EffectType) -> AVAudioNode? {
-        entry(for: type)?.make()
+        guard let node = entry(for: type)?.make() else { return nil }
+        // AudioKit arranca sus nodos en modo bypass; aquí queremos que procesen.
+        node.auAudioUnit.shouldBypassEffect = false
+        return node
     }
 
     /// Aplica los valores guardados a los parámetros del Audio Unit.

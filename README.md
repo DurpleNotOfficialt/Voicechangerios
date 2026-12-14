@@ -1,8 +1,8 @@
 # 🎛️ VoiceForge — cambiador de voz por capas para iOS
 
-VoiceForge es un **cambiador de voz** para iPhone/iPad construido únicamente con **frameworks nativos de Apple** (AVFoundation). No hay presets cerrados: tú construyes la voz **añadiendo capas de efectos**, y puedes **duplicarlas, eliminarlas, activarlas/desactivarlas y cambiar su orden** arrastrándolas.
+VoiceForge es un **cambiador de voz** para iPhone/iPad. No hay presets cerrados: tú construyes la voz **añadiendo capas de efectos**, y puedes **duplicarlas, eliminarlas, activarlas/desactivarlas y cambiar su orden** arrastrándolas.
 
-Cada capa es un Audio Unit nativo del sistema, así que todo el procesado ocurre en el dispositivo, en tiempo real y sin dependencias externas.
+Cada capa es un Audio Unit: las nativas de Apple (`AVAudioUnitTimePitch`, `AVAudioUnitReverb`, `AVAudioUnitEQ`…) y las de **AudioKit / Soundpipe**, empaquetadas con Swift Package Manager y enlazadas dentro de la app. Todo el procesado ocurre **en el dispositivo, en tiempo real y sin conexión**.
 
 ---
 
@@ -19,27 +19,48 @@ El IPA va **sin firmar**: se instala con AltStore, Sideloadly, Xcode o re-firmá
 | --- | --- |
 | 🎤 Monitoreo en vivo | Escucha tu voz transformada en tiempo real con la cadena de efectos. |
 | 🧱 Cadena por capas | Añade hasta 12 capas, **duplica**, **elimina**, activa/desactiva y **reordena arrastrando**. |
-| 🎚️ Efectos personalizables | 10 tipos de capa con parámetros continuos y presets internos del Audio Unit. |
+| 🎚️ Efectos personalizables | **23 tipos de capa**: 10 nativas + 13 de AudioKit/Soundpipe, con parámetros continuos. |
+| 🧬 MultiPitch | Varias voces afinadas **a la vez** (12 −12 9 4…), cada una con nivel y paneo propios. |
 | 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
 | 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
 | 📊 Medidor de nivel | Vúmetro en vivo alimentado por la propia tap de audio. |
 | 💾 Persistencia | La cadena y sus parámetros se guardan automáticamente. |
 | 📴 Offline total | Nada sale del dispositivo. Sin cuentas, sin red, sin analítica. |
 
-### Tipos de capa (todos nativos)
+### Tipos de capa
+
+**Nativas de Apple**
 
 | Capa | Audio Unit | Qué hace |
 | --- | --- | --- |
-| **Pitch** | `AVAudioUnitTimePitch` | Cambia el tono en *cents* (±1 octava) sin alterar la duración. `overlap` ajusta la suavidad. |
+| **MultiPitch** | `AVAudioUnitTimePitch` × N | Hasta 8 voces afinadas en paralelo (+12, −12, +9, +4…), cada una con nivel y paneo; se mezclan con la señal seca. |
 | **Velocidad** | `AVAudioUnitVarispeed` | Cinta/vinilo: cambia tempo y tono juntos (0.25× – 3×). |
 | **Reverb** | `AVAudioUnitReverb` | 13 espacios (salas, halls, plate, catedral) + mezcla húmeda. |
 | **Reverb vintage** | `Reverb2` | Reverb algorítmica con cola en graves/agudos y aleatoriedad. |
 | **Delay** | `AVAudioUnitDelay` | Tiempo, feedback, filtro paso bajo y mezcla. |
 | **Distorsión** | `AVAudioUnitDistortion` | 22 presets (radio, alien, robot, teléfono…) + pre-ganancia y mezcla. |
 | **Ecualizador** | `AVAudioUnitEQ` | 3 bandas (graves/medios/agudos) con atajos Cálido/Radio/Plano. |
-| **Filtro** | `AVAudioUnitEQ` (1 banda) | Paso bajo, paso alto, paso banda y variantes resonantes con frecuencia de corte y resonancia. |
+| **Filtro** | `AVAudioUnitEQ` (1 banda) | Paso bajo, paso alto, paso banda y variantes resonantes. |
 | **Compresor** | `DynamicsProcessor` | Umbral, knee, ataque, liberación y ganancia de salida. |
 | **Limitador** | `PeakLimiter` | Pre-ganancia, ataque y decaimiento para no saturar al grabar. |
+
+**AudioKit / Soundpipe** (vía SPM)
+
+| Capa | Nodo | Qué hace |
+| --- | --- | --- |
+| **Chorus** | `Ensemble` | Hasta 9 copias desafinadas y paneadas: coro instantáneo. |
+| **Phaser** | `Phaser` | Barrido de notches con profundidad, feedback y velocidad (BPM). |
+| **Tremolo** | `Tremolo` | Modulación de volumen con frecuencia y profundidad. |
+| **Vibrato** | `Vibrato` | Ondulación del tono (velocidad y semitonos). |
+| **Auto-Wah** | `AutoWah` | Filtro que sigue la dinámica de la voz. |
+| **Bitcrusher** | `BitCrusher` | Lo-fi: bits y sample rate reducidos. |
+| **Formante** | `FormantFilter` | Resonancia vocal robótica (centro, ataque, caída). |
+| **Filtro Moog** | `MoogLadder` | Ladder cálido con resonancia hasta autooscilación. |
+| **Saturación** | `TanhDistortion` | Distorsión tanh con pre/post ganancia y modelado asimétrico. |
+| **Pitch granular** | `PitchShifter` | Pitch por ventanas (tamaño de ventana y crossfade). |
+| **Reverb Zita** | `ZitaReverb` | Reverb estéreo con pre-delay, colas y damping. |
+| **Resonador** | `StringResonator` | Cuerda metálica que resuena con la voz. |
+| **Delay variable** | `VariableDelay` | Eco con tiempo y realimentación libres. |
 
 > Además, el motor usa `AVAudioEngine`, `AVAudioMixerNode`, `AVAudioPlayerNode`, `AVAudioSession` y `AVAudioFile`. `AVAudioTimePitchAlgorithm` se beneficia del modo `.timeDomain` por defecto de `AVAudioUnitTimePitch`, pensado para voz.
 
@@ -49,13 +70,17 @@ El compresor y el limitador se crean con `AVAudioUnitEffect(audioComponentDescri
 
 ## 🕹️ Cómo se usa
 
-1. **Añadir capa** → elige Pitch, Velocidad, Reverb, Reverb vintage, Delay, Distorsión, Ecualizador, Filtro, Compresor o Limitador.
+1. **Añadir capa** → elige entre las 23 capas (MultiPitch, Velocidad, Reverb, Delay, Distorsión, EQ, Filtro, Compresor, Limitador, Chorus, Phaser, Tremolo, Vibrato, Auto-Wah, Bitcrusher, Formante, Filtro Moog, Saturación, Pitch granular, Reverb Zita, Resonador y Delay variable).
 2. Toca una capa para **editar sus parámetros** con sliders en vivo.
 3. **Ordenar** (arriba a la derecha) activa el modo arrastre para **mover el orden**; desliza una fila para **eliminar/duplicar**.
 4. **Micrófono** activa el monitoreo en tiempo real (usa auriculares para evitar acoples).
 5. **Grabar** guarda un `.m4a` con la cadena aplicada; aparece en **Grabaciones** para escuchar y compartir.
 
-El orden importa: cada capa procesa la salida de la anterior. Por ejemplo `Pitch −600 → Distorsión Radio Tower → Reverb Catedral` suena muy distinto de `Reverb → Pitch → Distorsión`.
+El orden importa: cada capa procesa la salida de la anterior. Por ejemplo `MultiPitch (12 −12 9 4) → Saturación → Reverb Zita` suena muy distinto de `Reverb → Chorus → Distorsión`.
+
+### Cómo suena el MultiPitch
+
+Cada voz es un `AVAudioUnitTimePitch` independiente en paralelo: se suman con su propio nivel y paneo y se mezclan con la señal seca. Con `12 −12 9 4` obtienes dos octavas, una sexta y una tercera sonando a la vez sobre tu voz. La suma se normaliza automáticamente para no saturar la capa siguiente.
 
 ---
 
@@ -69,8 +94,9 @@ AVAudioPlayerNode ─────────┘
                                           └─ tap ⇢ vúmetro + AVAudioFile (grabación)
 ```
 
-- La cadena interna usa un formato fijo **44.1 kHz mono Float32**; los mixers convierten desde/hacia el hardware, lo que evita los cambios de formato del micrófono al conectar auriculares o Bluetooth.
-- Solo se reconstruye el grafo cuando cambia la **estructura** (orden, ids, capas activas). Al mover un slider se aplican los parámetros en caliente, sin cortar el audio.
+- La cadena interna usa un formato fijo **44.1 kHz estéreo Float32** (los nodos de AudioKit solo aceptan estéreo); los mixers convierten desde/hacia el hardware, lo que evita los cambios de formato del micrófono al conectar auriculares o Bluetooth.
+- El **MultiPitch** abre una rama por voz (`AVAudioUnitTimePitch` → mixer con volumen y paneo), más una rama seca, y las suma en un mixer normalizado. Solo se reconstruye el grafo al añadir/quitar voces; el resto se ajusta en caliente.
+- Solo se reconstruye el grafo cuando cambia la **estructura** (orden, ids, capas activas, número de voces). Al mover un slider se aplican los parámetros en caliente, sin cortar el audio (en AudioKit se escriben sobre su `AUParameterTree` por identificador).
 - Una única *tap* al final de la cadena mide el nivel y escribe el archivo de grabación.
 - Se gestionan interrupciones, cambios de ruta (auriculares desconectados → se detiene el monitoreo para evitar acoples) y reconfiguraciones del motor.
 
@@ -85,7 +111,9 @@ VoiceForge/
 │   ├── EffectLayer.swift        # Modelo Codable con todos los parámetros
 │   └── PresetNames.swift        # Nombres de presets nativos
 ├── Audio/
-│   └── VoiceEngine.swift        # AVAudioEngine, cadena dinámica, grabación
+│   ├── VoiceEngine.swift        # AVAudioEngine, cadena dinámica, MultiPitch, grabación
+│   ├── AudioKitCatalog.swift    # 13 efectos de AudioKit/Soundpipe y sus parámetros
+│   └── NativeEffectAvailability.swift
 ├── Views/
 │   ├── RootView.swift           # Pantalla principal + fila de capa
 │   ├── LayerEditorView.swift    # Sliders y presets por capa
@@ -175,12 +203,13 @@ Un IPA sin firmar no se instala directamente en un iPhone; hay que re-firmarlo c
 - iOS 16.0 o superior (iPhone o iPad)
 - Xcode 16 / macOS runner en CI
 - XcodeGen (solo para generar el `.xcodeproj`)
+- Dependencias SwiftPM resueltas por Xcode: `AudioKit` y `SoundpipeAudioKit` (arrastran `AudioKitEX`, `KissFFT`, `Tonic` y el DSP en C de Soundpipe)
 
 ---
 
 ## 🧭 Ideas para seguir
 
-- **Chorus, flanger, phaser, tremolo, vibrato y ring mod** no existen como Audio Units públicas de Apple: habría que implementar un `AUv3` propio (o DSP con `AVAudioSourceNode`) y registrarlo. El resto de familias nativas ya están en la app.
+- **Flanger y ring mod** siguen sin equivalente directo: AudioKit ya cubre chorus, phaser, tremolo, vibrato, auto-wah y bitcrusher, pero un flanger con LFO propio y un ring modulator necesitan DSP a medida (AUv3 propio o `AVAudioSourceNode`).
 - Cadenas guardables con nombre (hoy se persiste una única cadena).
 - Exportar a `.wav` sin compresión y medir latencia en ajustes.
 - Modo `AVAudioTimePitchAlgorithm.lowQualityZeroLatency` para monitoring con menos latencia.
