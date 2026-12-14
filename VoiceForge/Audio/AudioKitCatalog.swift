@@ -43,7 +43,7 @@ struct EffectParameterSpec: Identifiable {
     let format: (Double) -> String
 }
 
-private func akSpec(_ id: String,
+func akSpec(_ id: String,
                     _ label: String,
                     _ range: ClosedRange<Double>,
                     _ defaultValue: Double,

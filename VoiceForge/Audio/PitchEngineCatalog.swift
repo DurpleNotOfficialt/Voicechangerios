@@ -84,7 +84,7 @@ enum PitchEngineCatalog {
                 let peakLock = Float(max(0, min(1, config["peakLock"] ?? 0)))
                 AudioUnitSetParameter(audioUnit, UInt32(kNewTimePitchParam_Pitch), kAudioUnitScope_Global, 0, cents, 0)
                 AudioUnitSetParameter(audioUnit, UInt32(kNewTimePitchParam_Overlap), kAudioUnitScope_Global, 0, overlap, 0)
-                AudioUnitSetParameter(audioUnit, UInt32(kNewTimePitchParam_PeakLocked), kAudioUnitScope_Global, 0, peakLock, 0)
+                AudioUnitSetParameter(audioUnit, UInt32(kNewTimePitchParam_EnablePeakLocking), kAudioUnitScope_Global, 0, peakLock, 0)
             }
         ),
 
