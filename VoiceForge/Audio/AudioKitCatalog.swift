@@ -351,6 +351,136 @@ enum AudioKitCatalog {
                 "\(akSecs(values["time"] ?? 0.3)) · realim. \(akPct(values["feedback"] ?? 0.35))"
             },
             make: { VariableDelay(Mixer()).avAudioNode }
+        ),
+        .autoPanner: Entry(
+            title: "Auto-pan",
+            summary: "La voz salta de izquierda a derecha",
+            icon: "arrow.triangle.2.circlepath",
+            tint: Color(red: 0.55, green: 0.85, blue: 0.95),
+            unitName: "AudioKit · AutoPanner",
+            parameters: [
+                akSpec("frequency", "Velocidad", 0.1...20, 2, akHz),
+                akSpec("depth", "Profundidad", 0...1, 0.8, akPct)
+            ],
+            summarize: { values in
+                "\(akHz(values["frequency"] ?? 2)) · \(akPct(values["depth"] ?? 0.8))"
+            },
+            make: { AutoPanner(Mixer()).avAudioNode }
+        ),
+
+        .diodeLadder: Entry(
+            title: "Filtro diodo",
+            summary: "Ladder de diodos: ácido y agresivo",
+            icon: "circle.hexagongrid.fill",
+            tint: Color(red: 0.70, green: 0.85, blue: 0.55),
+            unitName: "AudioKit · DiodeLadderFilter",
+            parameters: [
+                akSpec("cutoffFrequency", "Corte", 60...12000, 1500, akHz),
+                akSpec("resonance", "Resonancia", 0...1, 0.5, akPlain)
+            ],
+            summarize: { values in
+                "corte \(akHz(values["cutoffFrequency"] ?? 1500))"
+            },
+            make: { DiodeLadderFilter(Mixer()).avAudioNode }
+        ),
+
+        .korgFilter: Entry(
+            title: "Filtro Korg",
+            summary: "Paso bajo con saturación integrada",
+            icon: "rectangle.grid.1x2.fill",
+            tint: Color(red: 0.60, green: 0.80, blue: 0.95),
+            unitName: "AudioKit · KorgLowPassFilter",
+            parameters: [
+                akSpec("cutoffFrequency", "Corte", 60...12000, 1200, akHz),
+                akSpec("resonance", "Resonancia", 0...2, 1.0, akPlain),
+                akSpec("saturation", "Saturación", 0...10, 0, akPlain)
+            ],
+            summarize: { values in
+                "corte \(akHz(values["cutoffFrequency"] ?? 1200)) · sat. \(akPlain(values["saturation"] ?? 0))"
+            },
+            make: { KorgLowPassFilter(Mixer()).avAudioNode }
+        ),
+
+        .tb303: Entry(
+            title: "Filtro TB-303",
+            summary: "Acid: resonancia y distorsión de caja",
+            icon: "bolt.horizontal.fill",
+            tint: Color(red: 1.00, green: 0.80, blue: 0.35),
+            unitName: "AudioKit · RolandTB303Filter",
+            parameters: [
+                akSpec("cutoffFrequency", "Corte", 60...8000, 500, akHz),
+                akSpec("resonance", "Resonancia", 0...2, 0.6, akPlain),
+                akSpec("distortion", "Distorsión", 0...4, 2, akPlain),
+                akSpec("resonanceAsymmetry", "Asimetría", 0...1, 0.5, akPct)
+            ],
+            summarize: { values in
+                "corte \(akHz(values["cutoffFrequency"] ?? 500)) · res. \(akPlain(values["resonance"] ?? 0.6))"
+            },
+            make: { RolandTB303Filter(Mixer()).avAudioNode }
+        ),
+
+        .modalResonance: Entry(
+            title: "Resonancia modal",
+            summary: "Campanas y tubos resonando con la voz",
+            icon: "circle.circle.fill",
+            tint: Color(red: 0.85, green: 0.75, blue: 0.95),
+            unitName: "AudioKit · ModalResonanceFilter",
+            parameters: [
+                akSpec("frequency", "Frecuencia", 60...5000, 500, akHz),
+                akSpec("qualityFactor", "Q", 0...100, 50, akPlain)
+            ],
+            summarize: { values in
+                "\(akHz(values["frequency"] ?? 500)) · Q \(akPlain(values["qualityFactor"] ?? 50))"
+            },
+            make: { ModalResonanceFilter(Mixer()).avAudioNode }
+        ),
+
+        .costelloReverb: Entry(
+            title: "Reverb Costello",
+            summary: "Reverb brillante con balance y damping",
+            icon: "moon.stars.fill",
+            tint: Color(red: 0.65, green: 0.55, blue: 1.00),
+            unitName: "AudioKit · CostelloReverb",
+            parameters: [
+                akSpec("feedback", "Cola", 0...1, 0.6, akPct),
+                akSpec("cutoffFrequency", "Brillo", 500...12000, 4000, akHz),
+                akSpec("balance", "Mezcla", 0...1, 0.8, akPct)
+            ],
+            summarize: { values in
+                "cola \(akPct(values["feedback"] ?? 0.6)) · mezcla \(akPct(values["balance"] ?? 0.8))"
+            },
+            make: { CostelloReverb(Mixer()).avAudioNode }
+        ),
+
+        .clipper: Entry(
+            title: "Clipper",
+            summary: "Recorte duro para voces rotas y 8-bit",
+            icon: "scissors",
+            tint: Color(red: 1.00, green: 0.55, blue: 0.55),
+            unitName: "AudioKit · Clipper",
+            parameters: [
+                akSpec("limit", "Límite", 0.05...1, 0.4, akPlain)
+            ],
+            summarize: { values in
+                "límite \(akPlain(values["limit"] ?? 0.4))"
+            },
+            make: { Clipper(Mixer()).avAudioNode }
+        ),
+
+        .autotune: Entry(
+            title: "Autotune",
+            summary: "Afinación forzada estilo T-Pain",
+            icon: "tuningfork",
+            tint: Color(red: 0.40, green: 0.95, blue: 0.70),
+            unitName: "AudioKit · PitchCorrect",
+            parameters: [
+                akSpec("speed", "Velocidad de corrección", 0...1, 0.5, akPct),
+                akSpec("amount", "Cantidad", 0...1, 1.0, akPct)
+            ],
+            summarize: { values in
+                "corrección \(akPct(values["amount"] ?? 1)) · vel. \(akPct(values["speed"] ?? 0.5))"
+            },
+            make: { PitchCorrect(Mixer()).avAudioNode }
         )
     ]
 }

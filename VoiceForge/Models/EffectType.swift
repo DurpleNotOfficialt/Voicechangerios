@@ -30,6 +30,14 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     case zitaReverb
     case resonator
     case variableDelay
+    case autoPanner
+    case diodeLadder
+    case korgFilter
+    case tb303
+    case modalResonance
+    case costelloReverb
+    case clipper
+    case autotune
 
     var id: String { rawValue }
 
