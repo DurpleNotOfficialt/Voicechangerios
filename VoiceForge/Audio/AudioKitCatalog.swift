@@ -268,7 +268,7 @@ enum AudioKitCatalog {
                 "centro \(akHz(values["centerFrequency"] ?? 800))"
             },
             make: { FormantFilter(Mixer()).avAudioNode },
-            outputTrim: 0.3
+            outputTrim: 0.2
         ),
 
         .moog: Entry(
@@ -451,13 +451,13 @@ enum AudioKitCatalog {
             unitName: "AudioKit · ModalResonanceFilter",
             parameters: [
                 akSpec("frequency", "Frecuencia", 60...5000, 500, akHz),
-                akSpec("qualityFactor", "Q", 0...100, 12, akPlain)
+                akSpec("qualityFactor", "Q", 0...100, 4, akPlain)
             ],
             summarize: { values in
-                "\(akHz(values["frequency"] ?? 500)) · Q \(akPlain(values["qualityFactor"] ?? 12))"
+                "\(akHz(values["frequency"] ?? 500)) · Q \(akPlain(values["qualityFactor"] ?? 4))"
             },
             make: { ModalResonanceFilter(Mixer()).avAudioNode },
-            outputTrim: 0.15
+            outputTrim: 0.1
         ),
 
         .costelloReverb: Entry(
