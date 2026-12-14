@@ -37,6 +37,7 @@ final class VoiceEngine: ObservableObject {
     static let maxVoices = 8
 
     private static let storageKey = "voiceforge.layers.v1"
+    private static let audioKitKey = "voiceforge.audiokit.enabled"
 
     // MARK: - Estado observable
 
@@ -49,6 +50,19 @@ final class VoiceEngine: ObservableObject {
     @Published var importedFileName: String?
     @Published var isPlayingImported = false
 
+    /// Interruptor de emergencia: deja la app solo con los efectos nativos.
+    @Published var audioKitEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(audioKitEnabled, forKey: Self.audioKitKey)
+            guard audioKitEnabled != oldValue, builtSignature != nil else { return }
+            rebuildChain(enabled: enabledLayers)
+        }
+    }
+
+    /// Notas del motor (capas omitidas, fallos de unidades…).
+    @Published var audioNotes: [String] = []
+    @Published var lastErrorMessage: String?
+
     @Published var alertTitle = "Aviso"
     @Published var alertMessage = ""
     @Published var showAlert = false
@@ -57,7 +71,10 @@ final class VoiceEngine: ObservableObject {
 
     /// Capas que forman parte del grafo: activas y con su unidad disponible.
     private var enabledLayers: [EffectLayer] {
-        layers.filter { $0.isEnabled && $0.type.isAvailable }
+        layers.filter { layer in
+            guard layer.isEnabled, layer.type.isAvailable else { return false }
+            return audioKitEnabled || !AudioKitCatalog.isAudioKit(layer.type)
+        }
     }
 
     // MARK: - Grafo de audio
@@ -78,6 +95,7 @@ final class VoiceEngine: ObservableObject {
         var voiceMixers: [AVAudioMixerNode] = []
         var sumMixer: AVAudioMixerNode?
         var dryMixer: AVAudioMixerNode?
+        var exit: AVAudioNode?
 
         init(id: UUID, type: EffectType) {
             self.id = id
@@ -115,8 +133,7 @@ final class VoiceEngine: ObservableObject {
 
     init() {
         layers = Self.loadLayers()
-
-        AudioKitCatalog.configure()
+        audioKitEnabled = UserDefaults.standard.object(forKey: Self.audioKitKey) as? Bool ?? true
 
         engine.attach(sourceMixer)
         engine.attach(playerNode)
@@ -300,22 +317,90 @@ final class VoiceEngine: ObservableObject {
 
         do {
             let destination = try Self.copyImportedFile(url)
-            let file = try AVAudioFile(forReading: destination)
 
+            // Audio normal (m4a, mp3, wav, aiff…)
+            if let file = try? AVAudioFile(forReading: destination) {
+                finishImport(file: file, url: destination)
+                return
+            }
+
+            // Si no se puede leer, puede ser un vídeo: extraemos su pista de audio.
+            note("«\(destination.lastPathComponent)» no es audio directo; probando extracción de vídeo…")
+            Self.extractAudioTrack(from: destination) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let extracted):
+                    do {
+                        let file = try AVAudioFile(forReading: extracted)
+                        self.finishImport(file: file, url: extracted)
+                        self.note("Audio extraído del vídeo: \(extracted.lastPathComponent)")
+                    } catch {
+                        self.report("Vídeo sin audio utilizable", error.localizedDescription)
+                    }
+                case .failure(let error):
+                    self.report("No se pudo importar", "El archivo no es audio legible ni un vídeo con pista de audio. \(error.localizedDescription)")
+                }
+            }
+        } catch {
+            report("No se pudo importar el audio", error.localizedDescription)
+        }
+    }
+
+    private func finishImport(file: AVAudioFile, url: URL) {
+        do {
             stopImportedPlayback()
             engine.disconnectNodeOutput(playerNode)
             engine.connect(playerNode, to: sourceMixer, format: file.processingFormat)
+            applyParameters()
 
             importedFile = file
-            importedURL = destination
-            importedFileName = destination.lastPathComponent
+            importedURL = url
+            importedFileName = url.lastPathComponent
             isPlayingImported = false
 
             try activateSession()
             ensureChainBuilt()
             try startEngine()
         } catch {
-            report("No se pudo importar el audio", error.localizedDescription)
+            report("No se pudo preparar el archivo", error.localizedDescription)
+        }
+    }
+
+    /// Extrae la primera pista de audio de un vídeo a un `.m4a` temporal.
+    static func extractAudioTrack(from url: URL, completion: @escaping (Result<URL, Error>) -> Void) {
+        let asset = AVURLAsset(url: url)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            completion(.failure(ImportError.noAudioTrack))
+            return
+        }
+        let output = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voiceforge-video-\(UUID().uuidString).m4a")
+
+        session.outputURL = output
+        session.outputFileType = .m4a
+        session.exportAsynchronously {
+            DispatchQueue.main.async {
+                switch session.status {
+                case .completed:
+                    completion(.success(output))
+                case .cancelled:
+                    completion(.failure(ImportError.cancelled))
+                default:
+                    completion(.failure(session.error ?? ImportError.noAudioTrack))
+                }
+            }
+        }
+    }
+
+    enum ImportError: LocalizedError {
+        case noAudioTrack
+        case cancelled
+
+        var errorDescription: String? {
+            switch self {
+            case .noAudioTrack: return "El vídeo no tiene pista de audio o no se puede convertir."
+            case .cancelled: return "La extracción se canceló."
+            }
         }
     }
 
@@ -419,7 +504,92 @@ final class VoiceEngine: ObservableObject {
             self.alertTitle = title
             self.alertMessage = message
             self.showAlert = true
+            self.lastErrorMessage = "\(title): \(message)"
+            self.audioNotes.append("\(title): \(message)")
         }
+    }
+
+    /// Registra una nota del motor sin mostrar alerta.
+    func note(_ text: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.audioNotes.append(text)
+            if self.audioNotes.count > 60 {
+                self.audioNotes.removeFirst(self.audioNotes.count - 60)
+            }
+        }
+    }
+
+    /// Rehace el grafo desde cero (lo usa el panel de diagnóstico).
+    func restartChain() {
+        guard !isRecording else {
+            report("Grabando", "Detén la grabación antes de reiniciar la cadena.")
+            return
+        }
+        audioNotes.removeAll()
+        builtSignature = nil
+        rebuildChain(enabled: enabledLayers)
+        note("Cadena reconstruida a mano.")
+    }
+
+    // MARK: - Diagnóstico
+
+    func diagnosticsReport() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+
+        var lines: [String] = []
+        lines.append("VoiceForge \(version) (\(build)) · \(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)")
+        lines.append("")
+        lines.append("MOTOR")
+        lines.append("  running: \(engine.isRunning)")
+        lines.append("  monitoreo: \(isMonitoring) · grabando: \(isRecording) · importado sonando: \(isPlayingImported)")
+        lines.append("  cadena: \(Int(Self.chainFormat.sampleRate)) Hz · \(Self.chainFormat.channelCount) ch")
+        lines.append("  firma: \(builtSignature ?? "sin construir")")
+        lines.append("  capas: \(layers.count) total · \(enabledLayers.count) en el grafo · AudioKit \(audioKitEnabled ? "on" : "off")")
+        lines.append("")
+        lines.append("SESIÓN")
+        lines.append("  categoría: \(session.category.rawValue) · modo: \(session.mode.rawValue)")
+        lines.append("  \(Int(session.sampleRate)) Hz · IO \(String(format: "%.1f", session.ioBufferDuration * 1000)) ms")
+        lines.append("  salida: \(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","))")
+        lines.append("  entrada: \(session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ","))")
+        lines.append("")
+        lines.append("NODOS")
+        if engine.isRunning {
+            lines.append("  input: \(Self.describe(engine.inputNode))")
+        }
+        for (index, stage) in stages.enumerated() {
+            let names = stage.nodes.map { String(describing: type(of: $0)) }.joined(separator: " → ")
+            let exit = stage.exit.map { Self.describe($0) } ?? "sin salida"
+            lines.append("  [\(index)] \(stage.type.rawValue) \(exit)")
+            lines.append("        \(names)")
+        }
+        lines.append("  mainMixer: \(Self.describe(engine.mainMixerNode))")
+        lines.append("  tap: \(hasMeterTap ? "instalada" : "ninguna")")
+        lines.append("")
+        lines.append("AUDIOKIT")
+        lines.append("  prueba manual: \(AudioKitCatalog.statusText)")
+        if let error = lastErrorMessage {
+            lines.append("")
+            lines.append("ÚLTIMO ERROR")
+            lines.append("  \(error)")
+        }
+        if !audioNotes.isEmpty {
+            lines.append("")
+            lines.append("NOTAS")
+            for note in audioNotes.suffix(25) {
+                lines.append("  · \(note)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ node: AVAudioNode) -> String {
+        let format = node.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { return "[sin formato]" }
+        return "[\(Int(format.sampleRate)) Hz · \(format.channelCount) ch]"
     }
 
     // MARK: - Cambios en las capas
@@ -477,7 +647,13 @@ final class VoiceEngine: ObservableObject {
         }
         stages = newStages
 
-        engine.connect(upstream, to: engine.mainMixerNode, format: format)
+        let exitFormat = upstream.outputFormat(forBus: 0)
+        if exitFormat.sampleRate > 0, exitFormat.channelCount > 0 {
+            engine.connect(upstream, to: engine.mainMixerNode, format: format)
+        } else {
+            note("La cadena quedó sin formato válido; se conecta la señal seca para no dejarte sin audio.")
+            engine.connect(sourceMixer, to: engine.mainMixerNode, format: format)
+        }
 
         builtSignature = Self.signature(enabled)
         applyParameters()
@@ -516,18 +692,30 @@ final class VoiceEngine: ObservableObject {
             return buildMultiPitch(layer: layer, stage: stage, upstream: upstream, format: format)
         }
 
-        if let akNode = AudioKitCatalog.makeNode(for: layer.type) {
-            engine.attach(akNode)
-            stage.nodes = [akNode]
-            stage.audioKitNode = akNode
-            engine.connect(upstream, to: akNode, format: format)
-            return akNode
+        if AudioKitCatalog.isAudioKit(layer.type) {
+            if let akNode = AudioKitCatalog.makeNode(for: layer.type) {
+                engine.attach(akNode)
+                stage.nodes = [akNode]
+                stage.audioKitNode = akNode
+                stage.exit = akNode
+                engine.connect(upstream, to: akNode, format: format)
+                return akNode
+            }
+            // Nunca cortamos el audio: si la unidad no se puede crear, paso transparente.
+            let passthrough = Self.makePassthrough()
+            engine.attach(passthrough)
+            stage.nodes = [passthrough]
+            stage.exit = passthrough
+            engine.connect(upstream, to: passthrough, format: format)
+            note("La capa «\(layer.type.title)» no se pudo crear; se saltó sin cortar el audio.")
+            return passthrough
         }
 
         let unit = Self.makeUnit(for: layer)
         engine.attach(unit)
         stage.nodes = [unit]
         stage.unit = unit
+        stage.exit = unit
         engine.connect(upstream, to: unit, format: format)
         return unit
     }
@@ -568,6 +756,7 @@ final class VoiceEngine: ObservableObject {
             bus += 1
         }
 
+        stage.exit = sumMixer
         return sumMixer
     }
 
@@ -678,16 +867,28 @@ final class VoiceEngine: ObservableObject {
 
         default:
             // Los efectos de AudioKit se construyen en build(); esto es solo un paso transparente.
-            let eq = AVAudioUnitEQ(numberOfBands: 0)
-            return eq
+            return makePassthrough()
         }
     }
 
-    private func applyParameters() {
-        let enabled = enabledLayers
-        guard stages.count == enabled.count else { return }
+    /// Unidad transparente (un EQ de una banda en bypass) para no romper la cadena.
+    private static func makePassthrough() -> AVAudioUnit {
+        let eq = AVAudioUnitEQ(numberOfBands: 1)
+        eq.bands[0].bypass = true
+        eq.bands[0].filterType = .parametric
+        eq.bands[0].frequency = 1000
+        eq.bands[0].gain = 0
+        return eq
+    }
 
-        for (stage, layer) in zip(stages, enabled) {
+    private func applyParameters() {
+        var byID: [UUID: EffectLayer] = [:]
+        for layer in enabledLayers {
+            byID[layer.id] = layer
+        }
+
+        for stage in stages {
+            guard let layer = byID[stage.id] else { continue }
             if layer.type == .pitch {
                 applyMultiPitch(stage: stage, layer: layer)
             } else if let akNode = stage.audioKitNode {
@@ -922,6 +1123,10 @@ final class VoiceEngine: ObservableObject {
         // Algunas unidades genéricas (compresor/limitador) solo aceptan sus
         // parámetros una vez inicializadas por el motor.
         applyParameters()
+        // Segunda pasada por si la unidad terminó de inicializarse después.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.applyParameters()
+        }
     }
 
     private func requestMicPermission(_ completion: @escaping (Bool) -> Void) {

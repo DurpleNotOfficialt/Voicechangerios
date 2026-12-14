@@ -22,8 +22,9 @@ El IPA va **sin firmar**: se instala con AltStore, Sideloadly, Xcode o re-firmá
 | 🎚️ Efectos personalizables | **31 tipos de capa**: 10 nativas + 21 de AudioKit/Soundpipe, con parámetros continuos. |
 | 🧬 MultiPitch | Varias voces afinadas **a la vez** (12 −12 9 4…), cada una con nivel y paneo propios. |
 | 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
-| 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
+| 🎵 Audio o vídeo importado | Importa una canción, nota de voz **o un vídeo** (se extrae su pista de audio) y procésalo por la cadena. |
 | 📊 Medidor de nivel | Vúmetro en vivo alimentado por la propia tap de audio. |
+| 🩺 Diagnóstico | Estado del motor, la sesión y el grafo; prueba de AudioKit, reinicio de cadena y toggle para desactivar los efectos externos. |
 | 💾 Persistencia | La cadena y sus parámetros se guardan automáticamente. |
 | 📴 Offline total | Nada sale del dispositivo. Sin cuentas, sin red, sin analítica. |
 

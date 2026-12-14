@@ -10,6 +10,7 @@ struct RootView: View {
     @State private var showRecordings = false
     @State private var showImporter = false
     @State private var editingLayer: EffectLayer?
+    @State private var showDiagnostics = false
 
     var body: some View {
         ZStack {
@@ -85,9 +86,12 @@ struct RootView: View {
         .sheet(isPresented: $showRecordings) {
             RecordingsView()
         }
+        .sheet(isPresented: $showDiagnostics) {
+            DiagnosticsView()
+        }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [.audio],
+            allowedContentTypes: [.audio, .movie],
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -134,6 +138,19 @@ struct RootView: View {
             }
 
             Spacer()
+
+            Button {
+                showDiagnostics = true
+            } label: {
+                Image(systemName: "waveform.badge.magnifyingglass")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Color.white.opacity(0.07)))
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 6)
 
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {

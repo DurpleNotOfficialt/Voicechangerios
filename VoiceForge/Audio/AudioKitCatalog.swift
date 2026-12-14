@@ -68,11 +68,25 @@ enum AudioKitCatalog {
         let make: () -> AVAudioNode
     }
 
-    /// Alinea el formato global de AudioKit con la cadena de VoiceForge (44.1 kHz estéreo).
-    static func configure() {
-        if let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2) {
-            Settings.audioFormat = format
+    /// `true` si el tipo lo implementa AudioKit / Soundpipe.
+    static func isAudioKit(_ type: EffectType) -> Bool {
+        entries[type] != nil
+    }
+
+    /// Resultado de la última prueba manual de un nodo de AudioKit.
+    static private(set) var statusText = "sin probar"
+
+    /// Instancia un nodo de prueba y describe sus buses. Lo llama el diagnóstico
+    /// bajo demanda: si algo fallara aquí, es mejor que pase al pulsar un botón.
+    static func probe() {
+        guard let entry = entries[.tremolo] ?? entries.values.first else {
+            statusText = "catálogo vacío"
+            return
         }
+        let node = entry.make()
+        let format = node.outputFormat(forBus: 0)
+        let params = node.auAudioUnit.parameterTree?.allParameters.count ?? 0
+        statusText = "ok · \(Int(format.sampleRate)) Hz · \(format.channelCount) ch · \(params) parámetros"
     }
 
     static func entry(for type: EffectType) -> Entry? {
