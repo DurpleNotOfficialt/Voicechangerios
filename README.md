@@ -97,6 +97,7 @@ Cada voz elige su propio motor y muestra **su** configuración:
 | **NewPitch** | `AUNewTimePitch` (Apple) | overlap (3–32), peak locking (0–1) |
 | **Granular** | `PitchShifter` (Soundpipe) | ventana (128–4096), crossfade (32–2048) |
 | **OLA** | `PitchShifter` (ventana corta) | ventana (64–2048), salto/hop (16–512), por defecto 512/64 |
+| **Rubber Band** | `Rubber Band 3.3` (C++, embebido) | formantes (0.5–2), transitorios (suaves/mixtos/nítidos), fase (laminar/independiente) |
 
 El fan-out usa `AVAudioConnectionPoint`: una salida alimenta a la vez la señal seca y todas las voces, y cada voz vuelve a un bus distinto del mixer de suma. Un test en CI lo verifica comparando 1 voz con 4 voces (debe cuadruplicar).
 
@@ -134,7 +135,7 @@ AVAudioPlayerNode ─────────┘
 ```
 
 - La cadena interna usa un formato fijo **44.1 kHz estéreo Float32** (los nodos de AudioKit solo aceptan estéreo); los mixers convierten desde/hacia el hardware, lo que evita los cambios de formato del micrófono al conectar auriculares o Bluetooth.
-- El **MultiPitch** abre una rama por voz (`AVAudioUnitTimePitch` → mixer con volumen y paneo), más una rama seca, y las suma en un mixer normalizado. Solo se reconstruye el grafo al añadir/quitar voces; el resto se ajusta en caliente.
+- El **MultiPitch** abre una rama por voz (`AVAudioUnitTimePitch` → mixer con volumen y paneo), más una rama seca **a 0 % por defecto**, y las suma en un mixer normalizado. Rubber Band se compila desde `Vendor/RubberBand` (paquete SPM local, `RubberBandSingle.cpp`) y se expone como `AUAudioUnit` propio registrado en proceso. Solo se reconstruye el grafo al añadir/quitar voces; el resto se ajusta en caliente.
 - Solo se reconstruye el grafo cuando cambia la **estructura** (orden, ids, capas activas, número de voces). Al mover un slider se aplican los parámetros en caliente, sin cortar el audio (en AudioKit se escriben sobre su `AUParameterTree` por identificador).
 - Una única *tap* al final de la cadena mide el nivel y escribe el archivo de grabación.
 - Se gestionan interrupciones, cambios de ruta (auriculares desconectados → se detiene el monitoreo para evitar acoples) y reconfiguraciones del motor.
