@@ -19,7 +19,7 @@ El IPA va **sin firmar**: se instala con AltStore, Sideloadly, Xcode o re-firmá
 | --- | --- |
 | 🎤 Monitoreo en vivo | Escucha tu voz transformada en tiempo real con la cadena de efectos. |
 | 🧱 Cadena por capas | Añade hasta 12 capas, **duplica**, **elimina**, activa/desactiva y **reordena arrastrando**. |
-| 🎚️ Efectos personalizables | **23 tipos de capa**: 10 nativas + 13 de AudioKit/Soundpipe, con parámetros continuos. |
+| 🎚️ Efectos personalizables | **31 tipos de capa**: 10 nativas + 21 de AudioKit/Soundpipe, con parámetros continuos. |
 | 🧬 MultiPitch | Varias voces afinadas **a la vez** (12 −12 9 4…), cada una con nivel y paneo propios. |
 | 🔴 Grabación | Graba tu voz con los efectos en `.m4a` (AAC), escúchala y compártela. |
 | 🎵 Audio importado | Importa una canción o nota de voz y procésala por la cadena. |
@@ -61,6 +61,14 @@ El IPA va **sin firmar**: se instala con AltStore, Sideloadly, Xcode o re-firmá
 | **Reverb Zita** | `ZitaReverb` | Reverb estéreo con pre-delay, colas y damping. |
 | **Resonador** | `StringResonator` | Cuerda metálica que resuena con la voz. |
 | **Delay variable** | `VariableDelay` | Eco con tiempo y realimentación libres. |
+| **Auto-pan** | `AutoPanner` | La voz se mueve sola entre izquierda y derecha. |
+| **Filtro diodo** | `DiodeLadderFilter` | Ladder de diodos ácido y agresivo. |
+| **Filtro Korg** | `KorgLowPassFilter` | Paso bajo con saturación integrada. |
+| **Filtro TB-303** | `RolandTB303Filter` | Acid: corte, resonancia y distorsión de caja. |
+| **Resonancia modal** | `ModalResonanceFilter` | Campanas y tubos resonando con la voz. |
+| **Reverb Costello** | `CostelloReverb` | Reverb brillante con cola y damping. |
+| **Clipper** | `Clipper` | Recorte duro para voces rotas y 8-bit. |
+| **Autotune** | `PitchCorrect` | Corrección de afinación estilo T-Pain. |
 
 > Además, el motor usa `AVAudioEngine`, `AVAudioMixerNode`, `AVAudioPlayerNode`, `AVAudioSession` y `AVAudioFile`. `AVAudioTimePitchAlgorithm` se beneficia del modo `.timeDomain` por defecto de `AVAudioUnitTimePitch`, pensado para voz.
 
@@ -70,7 +78,7 @@ El compresor y el limitador se crean con `AVAudioUnitEffect(audioComponentDescri
 
 ## 🕹️ Cómo se usa
 
-1. **Añadir capa** → elige entre las 23 capas (MultiPitch, Velocidad, Reverb, Delay, Distorsión, EQ, Filtro, Compresor, Limitador, Chorus, Phaser, Tremolo, Vibrato, Auto-Wah, Bitcrusher, Formante, Filtro Moog, Saturación, Pitch granular, Reverb Zita, Resonador y Delay variable).
+1. **Añadir capa** → elige entre las **31 capas**: las 10 nativas (MultiPitch, Velocidad, Reverb, Reverb vintage, Delay, Distorsión, Ecualizador, Filtro, Compresor, Limitador) y las 21 de AudioKit (Chorus, Phaser, Tremolo, Vibrato, Auto-Wah, Bitcrusher, Formante, Filtro Moog, Saturación, Pitch granular, Reverb Zita, Resonador, Delay variable, Auto-pan, Filtro diodo, Filtro Korg, Filtro TB-303, Resonancia modal, Reverb Costello, Clipper y Autotune).
 2. Toca una capa para **editar sus parámetros** con sliders en vivo.
 3. **Ordenar** (arriba a la derecha) activa el modo arrastre para **mover el orden**; desliza una fila para **eliminar/duplicar**.
 4. **Micrófono** activa el monitoreo en tiempo real (usa auriculares para evitar acoples).
