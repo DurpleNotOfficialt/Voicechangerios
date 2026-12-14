@@ -87,6 +87,19 @@ El compresor y el limitador se crean con `AVAudioUnitEffect(audioComponentDescri
 
 El orden importa: cada capa procesa la salida de la anterior. Por ejemplo `MultiPitch (12 −12 9 4) → Saturación → Reverb Zita` suena muy distinto de `Reverb → Chorus → Distorsión`.
 
+### Motores de pitch por voz
+
+Cada voz elige su propio motor y muestra **su** configuración:
+
+| Motor | Audio Unit | Configuración |
+| --- | --- | --- |
+| **TimePitch** | `AVAudioUnitTimePitch` | overlap (3–32) |
+| **NewPitch** | `AUNewTimePitch` (Apple) | overlap (3–32), peak locking (0–1) |
+| **Granular** | `PitchShifter` (Soundpipe) | ventana (128–4096), crossfade (32–2048) |
+| **OLA** | `PitchShifter` (ventana corta) | ventana (64–2048), salto/hop (16–512), por defecto 512/64 |
+
+El fan-out usa `AVAudioConnectionPoint`: una salida alimenta a la vez la señal seca y todas las voces, y cada voz vuelve a un bus distinto del mixer de suma. Un test en CI lo verifica comparando 1 voz con 4 voces (debe cuadruplicar).
+
 ### Cómo suena el MultiPitch
 
 Cada voz es un `AVAudioUnitTimePitch` independiente en paralelo: se suman con su propio nivel y paneo y se mezclan con la señal seca. Con `12 −12 9 4` obtienes dos octavas, una sexta y una tercera sonando a la vez sobre tu voz. La suma se normaliza automáticamente para no saturar la capa siguiente.
