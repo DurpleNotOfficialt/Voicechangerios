@@ -32,8 +32,9 @@ struct RecordingItem: Identifiable, Hashable {
 final class VoiceEngine: ObservableObject {
     /// Formato interno de la cadena: 44.1 kHz mono Float32.
     /// Los mixers se encargan de convertir desde/hacia el hardware.
-    static let chainFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+    static let chainFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     static let maxLayers = 12
+    static let maxVoices = 8
 
     private static let storageKey = "voiceforge.layers.v1"
 
@@ -65,7 +66,25 @@ final class VoiceEngine: ObservableObject {
     private let sourceMixer = AVAudioMixerNode()
     private let playerNode = AVAudioPlayerNode()
 
-    private var chainUnits: [AVAudioUnit] = []
+    /// Nodos que forman una capa de la cadena. Algunas capas son compuestas
+    /// (el MultiPitch, por ejemplo, abre una rama por voz y las vuelve a mezclar).
+    private final class Stage {
+        let id: UUID
+        let type: EffectType
+        var nodes: [AVAudioNode] = []
+        var unit: AVAudioUnit?
+        var pitchUnits: [AVAudioUnitTimePitch] = []
+        var voiceMixers: [AVAudioMixerNode] = []
+        var sumMixer: AVAudioMixerNode?
+        var dryMixer: AVAudioMixerNode?
+
+        init(id: UUID, type: EffectType) {
+            self.id = id
+            self.type = type
+        }
+    }
+
+    private var stages: [Stage] = []
     private var builtSignature: String?
     private var tapNode: AVAudioNode?
     private var hasMeterTap = false
@@ -377,7 +396,7 @@ final class VoiceEngine: ObservableObject {
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: Self.chainFormat.sampleRate,
             AVNumberOfChannelsKey: Int(Self.chainFormat.channelCount),
-            AVEncoderBitRateKey: 128_000,
+            AVEncoderBitRateKey: 192_000,
             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
         ]
         let file = try AVAudioFile(
@@ -436,24 +455,9 @@ final class VoiceEngine: ObservableObject {
         if wasRunning { engine.stop() }
 
         removeMeterTap()
-
-        for unit in chainUnits {
-            engine.disconnectNodeOutput(unit)
-        }
-        for unit in chainUnits {
-            engine.detach(unit)
-        }
-        chainUnits.removeAll()
+        detachStages()
 
         engine.disconnectNodeOutput(sourceMixer)
-
-        var units: [AVAudioUnit] = []
-        for layer in enabled {
-            let unit = Self.makeUnit(for: layer)
-            engine.attach(unit)
-            units.append(unit)
-        }
-        chainUnits = units
 
         // Los presets se vuelven a aplicar sobre los nodos recién creados.
         appliedReverbPresets.removeAll()
@@ -461,10 +465,15 @@ final class VoiceEngine: ObservableObject {
 
         let format = Self.chainFormat
         var upstream: AVAudioNode = sourceMixer
-        for unit in units {
-            engine.connect(upstream, to: unit, format: format)
-            upstream = unit
+        var newStages: [Stage] = []
+
+        for layer in enabled {
+            let stage = Stage(id: layer.id, type: layer.type)
+            newStages.append(stage)
+            upstream = build(layer: layer, stage: stage, upstream: upstream, format: format)
         }
+        stages = newStages
+
         engine.connect(upstream, to: engine.mainMixerNode, format: format)
 
         builtSignature = Self.signature(enabled)
@@ -479,6 +488,94 @@ final class VoiceEngine: ObservableObject {
                 report("Audio detenido", "No pudimos reiniciar el motor de audio: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func detachStages() {
+        for stage in stages {
+            for node in stage.nodes {
+                engine.disconnectNodeOutput(node)
+            }
+        }
+        for stage in stages {
+            for node in stage.nodes {
+                engine.detach(node)
+            }
+        }
+        stages.removeAll()
+    }
+
+    /// Construye una capa y devuelve el nodo del que cuelga la siguiente.
+    private func build(layer: EffectLayer,
+                       stage: Stage,
+                       upstream: AVAudioNode,
+                       format: AVAudioFormat) -> AVAudioNode {
+        if layer.type == .pitch {
+            return buildMultiPitch(layer: layer, stage: stage, upstream: upstream, format: format)
+        }
+        let unit = Self.makeUnit(for: layer)
+        engine.attach(unit)
+        stage.nodes = [unit]
+        stage.unit = unit
+        engine.connect(upstream, to: unit, format: format)
+        return unit
+    }
+
+    /// MultiPitch: N voces en paralelo, cada una con su propio TimePitch,
+    /// su nivel y su paneo, más la señal seca. Todo se suma en un mixer.
+    private func buildMultiPitch(layer: EffectLayer,
+                                 stage: Stage,
+                                 upstream: AVAudioNode,
+                                 format: AVAudioFormat) -> AVAudioNode {
+        let sumMixer = AVAudioMixerNode()
+        let dryMixer = AVAudioMixerNode()
+        engine.attach(sumMixer)
+        engine.attach(dryMixer)
+        stage.sumMixer = sumMixer
+        stage.dryMixer = dryMixer
+        stage.nodes.append(contentsOf: [sumMixer, dryMixer])
+
+        engine.connect(upstream, to: dryMixer, format: format)
+        engine.connect(dryMixer, to: sumMixer, format: format)
+
+        for voice in layer.voices.prefix(Self.maxVoices) {
+            let pitch = AVAudioUnitTimePitch()
+            let voiceMixer = AVAudioMixerNode()
+            engine.attach(pitch)
+            engine.attach(voiceMixer)
+            stage.nodes.append(contentsOf: [pitch, voiceMixer])
+            stage.pitchUnits.append(pitch)
+            stage.voiceMixers.append(voiceMixer)
+
+            engine.connect(upstream, to: pitch, format: format)
+            engine.connect(pitch, to: voiceMixer, format: format)
+            engine.connect(voiceMixer, to: sumMixer, format: format)
+        }
+
+        return sumMixer
+    }
+
+    private func applyMultiPitch(stage: Stage, layer: EffectLayer) {
+        let voices = Array(layer.voices.prefix(Self.maxVoices))
+
+        for (index, voice) in voices.enumerated() {
+            guard index < stage.pitchUnits.count, index < stage.voiceMixers.count else { break }
+            let pitch = stage.pitchUnits[index]
+            let mixer = stage.voiceMixers[index]
+
+            pitch.pitch = Float(max(-2400, min(2400, voice.semitones * 100)))
+            pitch.overlap = 8
+            pitch.rate = 1
+            mixer.volume = Float(max(0, min(1, voice.level)))
+            mixer.pan = Float(max(-1, min(1, voice.pan)))
+        }
+
+        stage.dryMixer?.volume = Float(max(0, min(1, layer.dryLevel)))
+        stage.dryMixer?.pan = 0
+
+        // Normaliza la suma para que 4 voces no saturen la entrada del siguiente efecto.
+        let total = max(0, layer.dryLevel) + voices.reduce(0) { $0 + max(0, $1.level) }
+        let gain = total > 1 ? 1 / sqrt(total) : 1
+        stage.sumMixer?.outputVolume = Float(max(0.05, min(1, gain)))
     }
 
     private static func makeUnit(for layer: EffectLayer) -> AVAudioUnit {
@@ -566,10 +663,19 @@ final class VoiceEngine: ObservableObject {
 
     private func applyParameters() {
         let enabled = enabledLayers
-        guard chainUnits.count == enabled.count else { return }
+        guard stages.count == enabled.count else { return }
 
-        for (unit, layer) in zip(chainUnits, enabled) {
-            switch unit {
+        for (stage, layer) in zip(stages, enabled) {
+            if layer.type == .pitch {
+                applyMultiPitch(stage: stage, layer: layer)
+            } else if let unit = stage.unit {
+                applyUnit(unit, layer: layer)
+            }
+        }
+    }
+
+    private func applyUnit(_ unit: AVAudioUnit, layer: EffectLayer) {
+        switch unit {
             case let pitch as AVAudioUnitTimePitch:
                 pitch.pitch = Float(layer.pitchCents)
                 pitch.overlap = Float(max(3, min(32, layer.overlap)))
@@ -620,7 +726,6 @@ final class VoiceEngine: ObservableObject {
 
             default:
                 break
-            }
         }
     }
 
@@ -703,7 +808,12 @@ final class VoiceEngine: ObservableObject {
     }
 
     private static func signature(_ layers: [EffectLayer]) -> String {
-        layers.map { "\($0.id.uuidString):\($0.type.rawValue)" }.joined(separator: "|")
+        layers.map { layer -> String in
+            if layer.type == .pitch {
+                return "\(layer.id.uuidString):\(layer.type.rawValue):\(layer.voices.count)"
+            }
+            return "\(layer.id.uuidString):\(layer.type.rawValue)"
+        }.joined(separator: "|")
     }
 
     // MARK: - Medidor y tap

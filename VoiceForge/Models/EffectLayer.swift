@@ -1,5 +1,20 @@
 import Foundation
 
+/// Una voz del MultiPitch: su propia afinación, nivel y paneo.
+struct PitchVoice: Identifiable, Codable, Hashable {
+    var id: UUID
+    var semitones: Double
+    var level: Double
+    var pan: Double
+
+    init(id: UUID = UUID(), semitones: Double = 0, level: Double = 0.6, pan: Double = 0) {
+        self.id = id
+        self.semitones = semitones
+        self.level = level
+        self.pan = pan
+    }
+}
+
 /// Una capa de la cadena. Cada capa corresponde a un Audio Unit nativo.
 /// Todos los parámetros se guardan en un único struct para que la persistencia
 /// y la duplicación de capas sean triviales.
@@ -15,6 +30,10 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     // Pitch (AVAudioUnitTimePitch)
     var pitchCents: Double
     var overlap: Double
+
+    // MultiPitch: varias voces afinadas en paralelo
+    var voices: [PitchVoice]
+    var dryLevel: Double
 
     // Velocidad (AVAudioUnitVarispeed)
     var rate: Double
@@ -66,6 +85,8 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         self.wetDry = 50
         self.pitchCents = 0
         self.overlap = 8
+        self.voices = []
+        self.dryLevel = 0.8
         self.rate = 1
         self.reverbPreset = 3
         self.reverbDecay = 2.0
@@ -93,6 +114,13 @@ struct EffectLayer: Identifiable, Codable, Hashable {
         switch type {
         case .pitch:
             pitchCents = 0
+            voices = [
+                PitchVoice(semitones: 12, level: 0.60, pan: 0.35),
+                PitchVoice(semitones: -12, level: 0.60, pan: -0.35),
+                PitchVoice(semitones: 9, level: 0.50, pan: 0.15),
+                PitchVoice(semitones: 4, level: 0.50, pan: -0.15)
+            ]
+            dryLevel = 0.8
         case .speed:
             rate = 1
         case .reverb:
@@ -137,9 +165,8 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     var summary: String {
         switch type {
         case .pitch:
-            let cents = Int(pitchCents.rounded())
-            if cents == 0 { return "Sin cambio de tono" }
-            return cents > 0 ? "Agudo +\(cents) cents" : "Grave \(cents) cents"
+            let list = voices.map { String(format: "%+.0f", $0.semitones) }.joined(separator: " ")
+            return "\(voices.count) voces · \(list) st"
         case .speed:
             return String(format: "Velocidad x%.2f", rate)
         case .reverb:
@@ -173,6 +200,7 @@ struct EffectLayer: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, type, isEnabled, name, wetDry
         case pitchCents, overlap, rate, reverbPreset
+        case voices, dryLevel
         case reverbDecay, reverbDamping, reverbRandomize
         case delayTime, feedback, cutoff
         case distortionPreset, preGain
@@ -199,6 +227,13 @@ extension EffectLayer {
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? name
         wetDry = try container.decodeIfPresent(Double.self, forKey: .wetDry) ?? wetDry
         pitchCents = try container.decodeIfPresent(Double.self, forKey: .pitchCents) ?? pitchCents
+        dryLevel = try container.decodeIfPresent(Double.self, forKey: .dryLevel) ?? dryLevel
+        if let decodedVoices = try container.decodeIfPresent([PitchVoice].self, forKey: .voices) {
+            voices = decodedVoices
+        } else if type == .pitch, pitchCents != 0 {
+            // Migración: una capa de pitch antigua pasa a ser una voz única.
+            voices = [PitchVoice(semitones: pitchCents / 100, level: 0.8, pan: 0)]
+        }
         overlap = try container.decodeIfPresent(Double.self, forKey: .overlap) ?? overlap
         rate = try container.decodeIfPresent(Double.self, forKey: .rate) ?? rate
         reverbPreset = try container.decodeIfPresent(Int.self, forKey: .reverbPreset) ?? reverbPreset

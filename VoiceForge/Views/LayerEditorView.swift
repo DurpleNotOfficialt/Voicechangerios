@@ -164,60 +164,143 @@ struct LayerEditorView: View {
         }
     }
 
-    // MARK: - Pitch
+    // MARK: - MultiPitch
 
     @ViewBuilder
     private func pitchControls(layer: Binding<EffectLayer>) -> some View {
         let tint = layer.wrappedValue.type.tint
 
-        ParamSlider(
-            title: "Tono (cents)",
-            valueText: String(format: "%+.0f cents", layer.wrappedValue.pitchCents),
-            value: layer.pitchCents,
-            range: -1200...1200,
-            tint: tint
-        )
+        HStack(spacing: 10) {
+            Text("Voces")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("\(layer.wrappedValue.voices.count)/\(VoiceEngine.maxVoices)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.35))
+            Spacer()
+            Button {
+                addVoice(to: layer)
+            } label: {
+                Label("Añadir voz", systemImage: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(tint.opacity(0.18)))
+                    .foregroundStyle(tint)
+            }
+            .buttonStyle(.plain)
+            .disabled(layer.wrappedValue.voices.count >= VoiceEngine.maxVoices)
+        }
 
-        HStack(spacing: 6) {
-            ForEach([-1200.0, -600.0, 0.0, 600.0, 1200.0], id: \.self) { cents in
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        layer.wrappedValue.pitchCents = cents
-                    }
-                } label: {
-                    Text(centsLabel(cents))
-                        .font(.system(size: 11, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(abs(layer.wrappedValue.pitchCents - cents) < 1 ? tint.opacity(0.22) : Color.white.opacity(0.05))
-                        )
-                        .foregroundStyle(abs(layer.wrappedValue.pitchCents - cents) < 1 ? tint : Color.white.opacity(0.55))
-                }
-                .buttonStyle(.plain)
+        ForEach(layer.voices) { $voice in
+            voiceEditor(voice: $voice, tint: tint) {
+                removeVoice(voice.id, from: layer)
             }
         }
 
         ParamSlider(
-            title: "Overlap (suavidad)",
-            valueText: String(format: "%.0f", layer.wrappedValue.overlap),
-            value: layer.overlap,
-            range: 3...32,
+            title: "Señal seca",
+            valueText: String(format: "%.0f%%", layer.wrappedValue.dryLevel * 100),
+            value: layer.dryLevel,
+            range: 0...1,
             tint: tint
         )
 
-        Text("+1200 cents = una octava arriba (chipmunk). −1200 = una octava abajo (voz cavernosa). Un overlap alto suaviza más el resultado a costa de CPU.")
+        Text("Cada voz afina tu voz en paralelo y suena a la vez. +12 y −12 son octavas; +9 y +4 armonizan. Baja el nivel de las voces para que la señal seca mande. Ejemplo: 12 −12 9 4.")
             .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.36))
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func centsLabel(_ cents: Double) -> String {
-        if cents == 0 { return "0" }
-        let octaves = cents / 1200
-        if abs(octaves) == 1 { return octaves > 0 ? "+1 oct" : "−1 oct" }
-        return octaves > 0 ? "+½ oct" : "−½ oct"
+    private func voiceEditor(voice: Binding<PitchVoice>, tint: Color, onRemove: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(semitonesLabel(voice.wrappedValue.semitones))
+                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(tint)
+                Text(voiceName(voice.wrappedValue.semitones))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.4))
+                Spacer()
+                Button(action: onRemove) {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.white.opacity(0.3))
+                }
+                .buttonStyle(.plain)
+            }
+
+            ParamSlider(
+                title: "Afinación",
+                valueText: semitonesLabel(voice.wrappedValue.semitones),
+                value: voice.semitones,
+                range: -24...24,
+                tint: tint
+            )
+
+            ParamSlider(
+                title: "Nivel",
+                valueText: String(format: "%.0f%%", voice.wrappedValue.level * 100),
+                value: voice.level,
+                range: 0...1,
+                tint: tint
+            )
+
+            ParamSlider(
+                title: "Paneo",
+                valueText: panLabel(voice.wrappedValue.pan),
+                value: voice.pan,
+                range: -1...1,
+                tint: tint
+            )
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+        )
+    }
+
+    private func addVoice(to layer: Binding<EffectLayer>) {
+        guard layer.wrappedValue.voices.count < VoiceEngine.maxVoices else { return }
+        let ladder: [Double] = [12, -12, 7, -5, 9, 4, 19, -19]
+        let next = ladder[layer.wrappedValue.voices.count % ladder.count]
+        withAnimation(.easeOut(duration: 0.18)) {
+            layer.wrappedValue.voices.append(PitchVoice(semitones: next, level: 0.55, pan: 0))
+        }
+    }
+
+    private func removeVoice(_ id: UUID, from layer: Binding<EffectLayer>) {
+        guard layer.wrappedValue.voices.count > 1 else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            layer.wrappedValue.voices.removeAll { $0.id == id }
+        }
+    }
+
+    private func semitonesLabel(_ semitones: Double) -> String {
+        let rounded = semitones.rounded()
+        let value = abs(rounded) < 0.5 ? 0.0 : rounded
+        return String(format: "%+.0f st", value)
+    }
+
+    private func panLabel(_ pan: Double) -> String {
+        if abs(pan) < 0.05 { return "Centro" }
+        return String(format: "%@ %.0f%%", pan < 0 ? "Izq" : "Der", abs(pan) * 100)
+    }
+
+    private func voiceName(_ semitones: Double) -> String {
+        switch Int(semitones.rounded()) {
+        case 0: return "unísono"
+        case 12, -12: return "octava"
+        case 7, -5: return "quinta"
+        case 4, -9: return "tercera"
+        case 9, -3: return "sexta"
+        default: return "armónico"
+        }
     }
 
     // MARK: - Velocidad

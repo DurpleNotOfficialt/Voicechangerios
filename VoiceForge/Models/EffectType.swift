@@ -20,7 +20,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .pitch: return "Pitch"
+        case .pitch: return "MultiPitch"
         case .speed: return "Velocidad"
         case .reverb: return "Reverb"
         case .reverbVintage: return "Reverb vintage"
@@ -35,7 +35,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
 
     var summary: String {
         switch self {
-        case .pitch: return "Sube o baja el tono sin cambiar la duración"
+        case .pitch: return "Varias voces afinadas a la vez: 12, −12, 9, 4…"
         case .speed: return "Cinta lenta, chipmunk o acelerado"
         case .reverb: return "Salas, halls, plates y catedrales"
         case .reverbVintage: return "Reverb algorítmica de cola larga"
@@ -81,7 +81,7 @@ enum EffectType: String, CaseIterable, Codable, Identifiable {
     /// Unidad nativa que implementa la capa (se muestra en el editor).
     var nativeUnitName: String {
         switch self {
-        case .pitch: return "AVAudioUnitTimePitch"
+        case .pitch: return "AVAudioUnitTimePitch × voces"
         case .speed: return "AVAudioUnitVarispeed"
         case .reverb: return "AVAudioUnitReverb"
         case .reverbVintage: return "Reverb2"
